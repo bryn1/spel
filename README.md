@@ -15,7 +15,7 @@ aswell, if they are already hosted."*
 
 | fil | roll |
 |---|---|
-| `index.html` | själva hubben — 5 spelkort, ett enda HTML-fil, ingen build |
+| `index.html` | själva hubben — 6 spelkort, ett enda HTML-fil, ingen build |
 | `rosa-rummet.html` | spelet "Mardrömmen i det Rosa Rummet", kopierat **byte-identiskt** från ägarens bilaga (sha256 `7c66635b70cba8c5cd1446bd53827208a63fbe197206568a85f5d3638a068513`) — aldrig redigerat |
 | `hosting.yaml` | vm106-hostingdeklaration (strikt JSON; kommentarer bara i `_comment`) |
 | `LEDGER.md` | kortraden för detta repo |
@@ -46,8 +46,13 @@ spel som ännu inte är hostat får en rad i listan nedan, aldrig ett kort.
 
 Hostbara senare; **inga index-länkar förrän de är live** (MC 13281):
 
-- bryn1/vampire-survivor
-- bryn1/hollow-dawn-3d
 - bryn1/gatewardens
 - bryn1/Last-animal
 - bryn1/babayaga
+
+## live — redan hostat på sibbamala.com (eget repo)
+
+Nådda från index med en länk enligt punkt 2 ovan:
+
+- Hollow Dawn — **LIVE på https://sibbamala.com/hollow-dawn/** (top-down-arena,
+  överlev monstervågor, poängtavla). Kort i index sedan MC 13310.
