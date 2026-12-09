@@ -1,0 +1,33 @@
+{
+  "_comment": [
+    "vm106 hosting config for spel -- MC 13281. Owner ruling 2026-12-09 (web UI) verbatim:",
+    "\"I would like to have a sibbamala.com/spel index page for noa/boo knight, skolflykt,",
+    "escape and rosa rummet that is attached in this prompt. It could be it's own repo to",
+    "keep track of the games. suggestion for repo name is bryn1/spel. Other repos (like",
+    "boo night or vampire survivor) should be hostable and reachable from this index",
+    "aswell, if they are already hosted.\"",
+    "Strict JSON: comments live ONLY in this _comment array (the vm106 renderer + reconciler",
+    "use no yaml lib). Schema owner: agent-town infra/vm106/repo-visibility-hosting/reconcile.py",
+    "+ DESIGN.md (+ mirror.py); this file fills the schema in and never redefines it.",
+    "LANE: the public-repo reconciler lane (same as escape / clonecraft). The repo is named",
+    "\"spel\" == the served name, so NO app-repos.yaml pin is needed and none was touched.",
+    "WHAT IS SERVED: index.html (the hub) + rosa-rummet.html (the owner's single-file game",
+    "committed VERBATIM, sha256 7c66635b70cba8c5cd1446bd53827208a63fbe197206568a85f5d3638a068513,",
+    "106742 bytes -- any byte change to the game is out of scope). mirror.include is an",
+    "ALLOWLIST that REPLACES the default: README/LEDGER/.audits/.tmp never ride along (law 1).",
+    "LAYOUT: the game sits FLAT at the repo root as rosa-rummet.html and card 5 links it as",
+    "the sibling href=\"rosa-rummet.html\", so it resolves at sibbamala.com/spel/rosa-rummet.html",
+    "when nginx serves the mirrored apps/spel under /spel/. mirror.py's cache-bust rewrites",
+    "that local ref with ?v=<sha8>; the Google Fonts refs are CDN-only and untouched."
+  ],
+  "name": "spel",
+  "type": "static",
+  "root": "apps/spel",
+  "title": "Sibbamala spel",
+  "description": "Spelhubben för Sibbamala-barnen: Boo Knight, Skolflykt Obby 3D, World Escape Room 3D, Clonecraft och Mardrömmen i det Rosa Rummet -- ett samlingsindex till familjens egna spel, spelbara direkt i webbläsaren.",
+  "tags": ["game", "spel", "index", "kids"],
+  "icon": "🎮",
+  "mirror": {
+    "include": ["/index.html", "/rosa-rummet.html"]
+  }
+}

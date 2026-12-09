@@ -1,0 +1,2266 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mardrömmen i det Rosa Rummet - 3D Skräckspel</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Creepster&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #030304;
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+        }
+        .horror-font {
+            font-family: 'Creepster', cursive;
+            letter-spacing: 2px;
+        }
+        .vignette-overlay {
+            pointer-events: none;
+            background: radial-gradient(circle, rgba(0,0,0,0.18) 32%, rgba(0,0,0,0.97) 100%);
+            transition: background 1.5s ease;
+        }
+        .danger-pulse {
+            animation: dangerBeat 0.45s infinite alternate;
+        }
+        @keyframes dangerBeat {
+            0% { box-shadow: inset 0 0 70px rgba(220, 0, 0, 0.4); }
+            100% { box-shadow: inset 0 0 160px rgba(255, 0, 0, 0.9); }
+        }
+        @keyframes jumpscareShake {
+            0% { transform: translate(0, 0) scale(1.05) rotate(0deg); }
+            20% { transform: translate(-18px, 14px) scale(1.18) rotate(-3deg); }
+            40% { transform: translate(20px, -16px) scale(1.22) rotate(3deg); }
+            60% { transform: translate(-16px, -12px) scale(1.15) rotate(-2deg); }
+            80% { transform: translate(16px, 18px) scale(1.24) rotate(2deg); }
+            100% { transform: translate(0, 0) scale(1.12) rotate(0deg); }
+        }
+        .jumpscare-active {
+            animation: jumpscareShake 0.08s infinite;
+        }
+        .hide-btn-pulse {
+            animation: hideBtnScale 0.45s infinite alternate;
+        }
+        @keyframes hideBtnScale {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.07); }
+        }
+    </style>
+</head>
+<body class="relative w-full h-full overflow-hidden bg-black text-white">
+
+    <!-- 3D Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Vinjett / Mörker-effekt -->
+    <div id="vignette" class="vignette-overlay fixed inset-0 z-10"></div>
+
+    <!-- HUD (Spelargränssnitt under spel) -->
+    <div id="hud" class="hidden fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4 sm:p-6">
+        <!-- Topp-bar: Framsteg och instruktioner -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="bg-black/80 backdrop-blur-md border border-pink-400/30 rounded-2xl px-4 py-2.5 shadow-xl">
+                <div class="text-xs uppercase tracking-wider text-pink-300/80 font-semibold">Öppnade dörrar</div>
+                <div class="text-2xl sm:text-3xl font-extrabold text-white">
+                    <span id="score-count" class="text-pink-400">0</span> <span class="text-base text-gray-400">/ 20</span>
+                </div>
+            </div>
+
+            <div id="status-message" class="bg-black/85 backdrop-blur-md border border-white/15 rounded-2xl px-4 py-2.5 text-center max-w-md shadow-xl transition-opacity duration-300">
+                <p class="text-xs sm:text-sm text-gray-200">
+                    Klicka på <span class="text-pink-300 font-bold">vänstra dörren</span>, <span class="text-pink-300 font-bold">garderoben</span> eller <span class="text-pink-300 font-bold">högra dörren</span> för att springa dit.
+                </p>
+            </div>
+
+            <div class="bg-black/80 backdrop-blur-md border border-white/10 rounded-2xl px-4 py-2.5 text-right hidden sm:block">
+                <div class="text-xs uppercase tracking-wider text-gray-400">Plats</div>
+                <div id="current-spot" class="text-sm font-bold text-pink-200">Sängen</div>
+            </div>
+        </div>
+
+        <!-- Mitten-prompt: Tryck E eller Göm dig under sängen / i hörnet -->
+        <div class="flex flex-col items-center justify-center my-auto gap-4">
+            <!-- "JAG ÄR HÄR" & "BAHAHAH" Varning -->
+            <div id="intruder-alert-box" class="hidden pointer-events-auto flex flex-col items-center bg-black/95 border-2 border-red-600 rounded-3xl px-6 py-4 shadow-[0_0_55px_rgba(220,38,38,0.9)]">
+                <div id="intruder-alert-title" class="horror-font text-3xl sm:text-5xl text-red-500 tracking-widest mb-1 animate-pulse">
+                    "JAG ÄR HÄR..."
+                </div>
+                <div id="intruder-alert-sub" class="text-xs sm:text-sm text-red-200 mb-3 font-semibold text-center">
+                    NÅGOT KOMMER IN I RUMMET! GÖM DIG NU! (<span id="intruder-countdown">3.5</span>s)
+                </div>
+                <button onclick="hideUnderBed()" id="btn-hide-center" class="hide-btn-pulse bg-red-600 hover:bg-red-500 active:scale-95 text-white font-extrabold text-base sm:text-xl px-7 py-3.5 rounded-2xl border-2 border-white shadow-2xl cursor-pointer">
+                    🫣 GÖM DIG UNDER SÄNGEN (C)
+                </button>
+                <button onclick="hideInCorner()" id="btn-corner-center" class="hidden hide-btn-pulse bg-purple-700 hover:bg-purple-600 active:scale-95 text-white font-extrabold text-base sm:text-xl px-7 py-3.5 rounded-2xl border-2 border-white shadow-2xl cursor-pointer">
+                    🏃‍♂️ SPRING TILL HÖRNET OCH GÖM DIG (H)
+                </button>
+            </div>
+
+            <!-- Öppna dörr-prompt -->
+            <div id="interact-prompt" class="hidden pointer-events-auto flex flex-col items-center animate-bounce">
+                <button onclick="interactWithDoor()" class="bg-white/95 hover:bg-white text-black font-extrabold text-sm sm:text-base px-6 py-3 rounded-2xl shadow-[0_0_30px_rgba(255,255,255,0.4)] border-2 border-pink-400 transition transform active:scale-95 cursor-pointer">
+                    Tryck <span class="bg-black text-white px-2 py-0.5 rounded-md mx-1">E</span> för att öppna
+                </button>
+            </div>
+        </div>
+
+        <!-- Botten-kontroller (för både mobil/touch och mus) -->
+        <div class="flex flex-col items-center gap-2 pointer-events-auto">
+            <div class="text-[11px] text-gray-300/80 bg-black/75 px-3 py-1 rounded-full">
+                Dra med musen/fingret för att se dig omkring • <span class="text-red-300 font-semibold">3 bankningar = Monster utanför!</span>
+            </div>
+            <div class="flex flex-wrap justify-center gap-2 sm:gap-3 w-full max-w-2xl">
+                <button onclick="moveToTarget('left')" id="btn-left" class="bg-black/85 hover:bg-pink-950/80 active:scale-95 text-white border border-pink-400/40 px-4 py-2.5 rounded-2xl text-sm font-semibold transition shadow-lg cursor-pointer">
+                    ⬅️ Vänster dörr
+                </button>
+                <button onclick="moveToTarget('wardrobe')" id="btn-wardrobe" class="bg-black/85 hover:bg-pink-950/80 active:scale-95 text-white border border-pink-400/40 px-4 py-2.5 rounded-2xl text-sm font-semibold transition shadow-lg cursor-pointer">
+                    🚪 Garderoben
+                </button>
+                <button onclick="moveToTarget('right')" id="btn-right" class="bg-black/85 hover:bg-pink-950/80 active:scale-95 text-white border border-pink-400/40 px-4 py-2.5 rounded-2xl text-sm font-semibold transition shadow-lg cursor-pointer">
+                    Höger dörr ➡️
+                </button>
+                <button onclick="moveToTarget('bed')" id="btn-bed" class="bg-black/85 hover:bg-gray-900 active:scale-95 text-gray-300 border border-white/20 px-4 py-2.5 rounded-2xl text-sm font-semibold transition shadow-lg cursor-pointer">
+                    🛏️ Sängen
+                </button>
+                <button onclick="hideUnderBed()" id="btn-hide-bottom" class="bg-red-950/90 hover:bg-red-800 active:scale-95 text-red-100 border border-red-400/50 px-4 py-2.5 rounded-2xl text-sm font-bold transition shadow-lg cursor-pointer">
+                    🫣 Göm dig under sängen (C)
+                </button>
+                <button onclick="hideInCorner()" id="btn-corner-bottom" class="bg-purple-950/90 hover:bg-purple-800 active:scale-95 text-purple-100 border border-purple-400/50 px-4 py-2.5 rounded-2xl text-sm font-bold transition shadow-lg cursor-pointer">
+                    🏃‍♂️ Göm dig i hörnet (H)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Startmeny -->
+    <div id="start-menu" class="fixed inset-0 z-30 flex items-center justify-center bg-black/85 backdrop-blur-md p-4">
+        <div class="max-w-lg w-full bg-gradient-to-b from-zinc-950 to-black border border-pink-500/30 rounded-3xl p-6 sm:p-8 text-center shadow-[0_0_60px_rgba(236,72,153,0.2)]">
+            <div class="inline-block px-3 py-1 rounded-full bg-pink-500/10 border border-pink-400/30 text-pink-300 text-xs font-semibold mb-3">
+                3D FÖRSTAPERSON SKRÄCKSPEL
+            </div>
+            <h1 class="horror-font text-4xl sm:text-6xl text-pink-400 drop-shadow-[0_2px_12px_rgba(236,72,153,0.6)] mb-2">
+                DET ROSA RUMMET
+            </h1>
+            <p class="text-gray-300 text-sm sm:text-base mb-6 leading-relaxed">
+                Du vaknar i ditt stökiga rosa sovrum med bara din ficklampa i mörkret. Öppna dörrarna och garderoben <span class="text-white font-bold">20 gånger</span> för att överleva natten.
+            </p>
+
+            <div class="bg-black/70 border border-white/10 rounded-2xl p-4 text-left text-xs sm:text-sm text-gray-300 space-y-2.5 mb-6">
+                <div class="flex items-start gap-2.5">
+                    <span class="text-pink-400 font-bold">1.</span>
+                    <span>Klicka på <b>vänstra dörren</b>, <b>högra dörren</b> eller <b>garderoben</b> för att springa dit, och tryck <b>E</b> för att öppna.</span>
+                </div>
+                <div class="flex items-start gap-2.5">
+                    <span class="text-red-400 font-bold">2.</span>
+                    <span><b>Lyssna noga!</b> Hör du <b>3 hårda bankningar</b> står ett monster bakom dörren. Öppna INTE – vänta tills det går!</span>
+                </div>
+                <div class="flex items-start gap-2.5">
+                    <span class="text-red-400 font-bold">3.</span>
+                    <span>Hör du <b>"JAG ÄR HÄR"</b> måste du genast <b>gömma dig under sängen (C)</b>! Hör du <b>"BAHAHAH!"</b> måste du <b>springa till hörnet (H)</b>!</span>
+                </div>
+            </div>
+
+            <button onclick="startGame()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-pink-600 to-rose-700 hover:from-pink-500 hover:to-rose-600 text-white font-extrabold text-lg shadow-[0_0_30px_rgba(225,29,72,0.5)] transition transform hover:scale-[1.02] active:scale-95 cursor-pointer">
+                SPELA NU (Med Ljud 🔊)
+            </button>
+        </div>
+    </div>
+
+    <!-- Jump Scare Overlay -->
+    <div id="jumpscare-screen" class="hidden fixed inset-0 z-50 bg-black flex items-center justify-center overflow-hidden">
+        <canvas id="jumpscare-canvas" class="w-full h-full object-cover jumpscare-active"></canvas>
+        <div class="absolute inset-0 bg-red-600/25 mix-blend-overlay pointer-events-none"></div>
+    </div>
+
+    <!-- Game Over / Vinst Skärm -->
+    <div id="end-screen" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/95 p-4">
+        <div class="max-w-md w-full bg-zinc-950 border border-red-500/40 rounded-3xl p-8 text-center shadow-2xl">
+            <h2 id="end-title" class="horror-font text-5xl text-red-500 mb-3">DU DOG</h2>
+            <p id="end-desc" class="text-gray-300 text-sm sm:text-base mb-6">
+                Du öppnade fel dörr i mörkret...
+            </p>
+            <button onclick="returnToMenu()" class="w-full py-3.5 rounded-2xl bg-white text-black hover:bg-gray-200 font-extrabold text-base transition cursor-pointer">
+                TILLBAKA TILL MENYN
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. LJUDSYSTEM (WEB AUDIO API - UTAN EXTERNA URL:ER)
+        // ==========================================
+        let audioCtx = null;
+        let masterGainNode = null;
+        let whisperInterval = null;
+        let ambientOsc = null;
+        let ambientGain = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContextClass();
+
+                masterGainNode = audioCtx.createGain();
+                masterGainNode.gain.value = 1.65;
+
+                const compressor = audioCtx.createDynamicsCompressor();
+                compressor.threshold.value = -16;
+                compressor.knee.value = 12;
+                compressor.ratio.value = 8;
+                compressor.attack.value = 0.003;
+                compressor.release.value = 0.15;
+
+                masterGainNode.connect(compressor);
+                compressor.connect(audioCtx.destination);
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function startAmbientAudio() {
+            stopAmbientAudio();
+            if (!audioCtx) return;
+
+            ambientOsc = audioCtx.createOscillator();
+            ambientGain = audioCtx.createGain();
+            ambientOsc.type = 'sawtooth';
+            ambientOsc.frequency.setValueAtTime(42, audioCtx.currentTime);
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(100, audioCtx.currentTime);
+
+            ambientGain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+            ambientOsc.connect(filter);
+            filter.connect(ambientGain);
+            ambientGain.connect(masterGainNode || audioCtx.destination);
+            ambientOsc.start();
+
+            whisperInterval = setInterval(() => {
+                if (gameState !== 'PLAYING') return;
+                if (Math.random() < 0.72) {
+                    playWhisperSound();
+                }
+            }, 3400);
+        }
+
+        function stopAmbientAudio() {
+            if (whisperInterval) {
+                clearInterval(whisperInterval);
+                whisperInterval = null;
+            }
+            if (ambientOsc) {
+                try { ambientOsc.stop(); } catch (e) {}
+                ambientOsc = null;
+            }
+        }
+
+        // Viskande röstljud
+        function playWhisperSound() {
+            if (!audioCtx) return;
+            const duration = 1.4 + Math.random() * 1.1;
+            const bufferSize = Math.floor(audioCtx.sampleRate * duration);
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+
+            for (let i = 0; i < bufferSize; i++) {
+                const t = i / audioCtx.sampleRate;
+                const syllableEnv = Math.pow(Math.sin(t * Math.PI * (2.5 + Math.random() * 2.5)), 2);
+                data[i] = (Math.random() * 2 - 1) * syllableEnv;
+            }
+
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(1100 + Math.random() * 850, audioCtx.currentTime);
+            filter.Q.value = 5.5;
+
+            const panner = audioCtx.createStereoPanner();
+            panner.pan.setValueAtTime((Math.random() * 2 - 1) * 0.9, audioCtx.currentTime);
+
+            const gain = audioCtx.createGain();
+            const now = audioCtx.currentTime;
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.45, now + 0.25);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+            noise.connect(filter);
+            filter.connect(panner);
+            panner.connect(gain);
+            gain.connect(masterGainNode || audioCtx.destination);
+            noise.start();
+        }
+
+        // Viskning "Jag ser dig..." när det långa smala monstret står i mörkret
+        function playISeeYouWhisper() {
+            if (!audioCtx) return;
+            playWhisperSound();
+            try {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utter = new SpeechSynthesisUtterance('Jag ser dig...');
+                    utter.lang = 'sv-SE';
+                    utter.pitch = 0.35;
+                    utter.rate = 0.65;
+                    utter.volume = 0.85;
+                    window.speechSynthesis.speak(utter);
+                }
+            } catch (e) {}
+        }
+
+        // Skrämmande röst + ljudeffekt när någon säger "JAG ÄR HÄR"
+        function playImHereVoice() {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const dest = masterGainNode || audioCtx.destination;
+
+            try {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utter = new SpeechSynthesisUtterance('Jag... är... här...');
+                    utter.lang = 'sv-SE';
+                    utter.pitch = 0.15;
+                    utter.rate = 0.72;
+                    utter.volume = 1.0;
+                    window.speechSynthesis.speak(utter);
+                }
+            } catch (e) {}
+
+            [0, 0.45, 0.95].forEach((offset, idx) => {
+                const osc = audioCtx.createOscillator();
+                const sub = audioCtx.createOscillator();
+                const filter = audioCtx.createBiquadFilter();
+                const gain = audioCtx.createGain();
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(idx === 2 ? 62 : 78, now + offset);
+                osc.frequency.linearRampToValueAtTime(idx === 2 ? 42 : 58, now + offset + 0.42);
+
+                sub.type = 'square';
+                sub.frequency.setValueAtTime(38, now + offset);
+
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(420 + idx * 90, now + offset);
+                filter.Q.value = 3.5;
+
+                gain.gain.setValueAtTime(0.01, now + offset);
+                gain.gain.linearRampToValueAtTime(0.95, now + offset + 0.08);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.48);
+
+                osc.connect(filter);
+                sub.connect(filter);
+                filter.connect(gain);
+                gain.connect(dest);
+
+                osc.start(now + offset);
+                sub.start(now + offset);
+                osc.stop(now + offset + 0.5);
+                sub.stop(now + offset + 0.5);
+            });
+        }
+
+        // Galet, eko-fyllt skräckskratt "BAHAHAH!"
+        function playBahahahLaugh() {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const dest = masterGainNode || audioCtx.destination;
+
+            try {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utter = new SpeechSynthesisUtterance('BAHAHAHA!');
+                    utter.lang = 'sv-SE';
+                    utter.pitch = 0.25;
+                    utter.rate = 0.95;
+                    utter.volume = 1.0;
+                    window.speechSynthesis.speak(utter);
+                }
+            } catch (e) {}
+
+            [0, 0.24, 0.48, 0.72, 0.96].forEach((offset, idx) => {
+                const osc = audioCtx.createOscillator();
+                const sub = audioCtx.createOscillator();
+                const filter = audioCtx.createBiquadFilter();
+                const gain = audioCtx.createGain();
+
+                const startFreq = 210 - idx * 18;
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(startFreq, now + offset);
+                osc.frequency.exponentialRampToValueAtTime(startFreq * 0.58, now + offset + 0.2);
+
+                sub.type = 'triangle';
+                sub.frequency.setValueAtTime(startFreq * 0.5, now + offset);
+
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(750 - idx * 50, now + offset);
+                filter.Q.value = 2.8;
+
+                gain.gain.setValueAtTime(0.01, now + offset);
+                gain.gain.linearRampToValueAtTime(0.92, now + offset + 0.03);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.22);
+
+                osc.connect(filter);
+                sub.connect(filter);
+                filter.connect(gain);
+                gain.connect(dest);
+
+                osc.start(now + offset);
+                sub.start(now + offset);
+                osc.stop(now + offset + 0.23);
+                sub.stop(now + offset + 0.23);
+            });
+        }
+
+        // Läskiga tunga fotsteg, raspande andetag och morr när monstret närmar sig en dörr
+        function playMonsterApproachSound(doorKey) {
+            if (!audioCtx) return;
+            const panVal = doorKey === 'left' ? -0.9 : (doorKey === 'right' ? 0.9 : 0);
+            const now = audioCtx.currentTime;
+            const dest = masterGainNode || audioCtx.destination;
+
+            [0, 0.42, 0.84].forEach((offset, idx) => {
+                const stepOsc = audioCtx.createOscillator();
+                const stepGain = audioCtx.createGain();
+                const panner = audioCtx.createStereoPanner();
+                panner.pan.setValueAtTime(panVal, now + offset);
+
+                stepOsc.type = 'sine';
+                stepOsc.frequency.setValueAtTime(68 - idx * 6, now + offset);
+                stepOsc.frequency.exponentialRampToValueAtTime(24, now + offset + 0.26);
+
+                stepGain.gain.setValueAtTime(0.01, now + offset);
+                stepGain.gain.linearRampToValueAtTime(0.55 + idx * 0.15, now + offset + 0.02);
+                stepGain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.28);
+
+                stepOsc.connect(stepGain);
+                stepGain.connect(panner);
+                panner.connect(dest);
+                stepOsc.start(now + offset);
+                stepOsc.stop(now + offset + 0.3);
+            });
+
+            const growlOsc = audioCtx.createOscillator();
+            const growlSub = audioCtx.createOscillator();
+            const growlFilter = audioCtx.createBiquadFilter();
+            const growlGain = audioCtx.createGain();
+            const panner = audioCtx.createStereoPanner();
+            panner.pan.setValueAtTime(panVal, now);
+
+            growlOsc.type = 'sawtooth';
+            growlOsc.frequency.setValueAtTime(56, now + 0.3);
+            growlOsc.frequency.linearRampToValueAtTime(34, now + 1.45);
+
+            growlSub.type = 'triangle';
+            growlSub.frequency.setValueAtTime(32, now + 0.3);
+
+            growlFilter.type = 'lowpass';
+            growlFilter.frequency.setValueAtTime(190, now + 0.3);
+
+            growlGain.gain.setValueAtTime(0.001, now + 0.3);
+            growlGain.gain.linearRampToValueAtTime(0.75, now + 0.65);
+            growlGain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+
+            growlOsc.connect(growlFilter);
+            growlSub.connect(growlFilter);
+            growlFilter.connect(growlGain);
+            growlGain.connect(panner);
+            panner.connect(dest);
+
+            growlOsc.start(now + 0.3);
+            growlSub.start(now + 0.3);
+            growlOsc.stop(now + 1.55);
+            growlSub.stop(now + 1.55);
+        }
+
+        // 3 Tydliga, tunga bankningar på dörren
+        function playThreeKnocks(doorKey) {
+            if (!audioCtx) return;
+            const panVal = doorKey === 'left' ? -0.9 : (doorKey === 'right' ? 0.9 : 0);
+
+            [0, 0.38, 0.76].forEach((delay) => {
+                setTimeout(() => {
+                    if (gameState !== 'PLAYING') return;
+                    triggerSingleKnock(panVal, 1.0);
+                }, delay * 1000);
+            });
+        }
+
+        function triggerSingleKnock(panVal, intensity = 1.0) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const dest = masterGainNode || audioCtx.destination;
+
+            const panner = audioCtx.createStereoPanner();
+            panner.pan.setValueAtTime(panVal, now);
+
+            const osc = audioCtx.createOscillator();
+            const subOsc = audioCtx.createOscillator();
+            const oscGain = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(135, now);
+            osc.frequency.exponentialRampToValueAtTime(32, now + 0.24);
+
+            subOsc.type = 'sine';
+            subOsc.frequency.setValueAtTime(75, now);
+            subOsc.frequency.exponentialRampToValueAtTime(22, now + 0.28);
+
+            oscGain.gain.setValueAtTime(1.15 * intensity, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+
+            osc.connect(oscGain);
+            subOsc.connect(oscGain);
+            oscGain.connect(panner);
+            panner.connect(dest);
+            osc.start(now);
+            subOsc.start(now);
+            osc.stop(now + 0.32);
+            subOsc.stop(now + 0.32);
+
+            const bufLen = Math.floor(audioCtx.sampleRate * 0.14);
+            const buf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+            const ch = buf.getChannelData(0);
+            for (let i = 0; i < bufLen; i++) {
+                ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.25));
+            }
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buf;
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = 340;
+            filter.Q.value = 1.8;
+
+            const nGain = audioCtx.createGain();
+            nGain.gain.setValueAtTime(0.95 * intensity, now);
+            nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+            noise.connect(filter);
+            filter.connect(nGain);
+            nGain.connect(panner);
+            noise.start(now);
+        }
+
+        function playDoorCreak() {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(290, now);
+            osc.frequency.linearRampToValueAtTime(175, now + 0.35);
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = 600;
+            filter.Q.value = 8;
+
+            gain.gain.setValueAtTime(0.22, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(masterGainNode || audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.4);
+        }
+
+        function playJumpScareScream() {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const dest = masterGainNode || audioCtx.destination;
+
+            [160, 295, 440, 680].forEach((freq) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(freq, now);
+                osc.frequency.linearRampToValueAtTime(freq * 1.45, now + 0.12);
+                osc.frequency.exponentialRampToValueAtTime(freq * 0.55, now + 1.3);
+
+                gain.gain.setValueAtTime(0.45, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
+
+                osc.connect(gain);
+                gain.connect(dest);
+                osc.start(now);
+                osc.stop(now + 1.4);
+            });
+
+            const bufLen = Math.floor(audioCtx.sampleRate * 1.3);
+            const buf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < bufLen; i++) {
+                data[i] = (Math.random() * 2 - 1);
+            }
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buf;
+            const nGain = audioCtx.createGain();
+            nGain.gain.setValueAtTime(0.65, now);
+            nGain.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+            noise.connect(nGain);
+            nGain.connect(dest);
+            noise.start(now);
+        }
+
+        // ==========================================
+        // 2. MONSTER-TEXTURER (FRÅN DINA 3 BILDER + NYA MONSTER)
+        // ==========================================
+        function createMonsterFaceTexture(type) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#020202';
+            ctx.fillRect(0, 0, 512, 512);
+
+            if (type === 'hollow') {
+                // INSPIRATION BILD 1: Blek skalle, insjunkna kinder, mörk näsrygg, svarta ögonhålor & gapande mun med senor
+                const headGrad = ctx.createRadialGradient(256, 150, 25, 256, 220, 240);
+                headGrad.addColorStop(0, '#f2f2f5');
+                headGrad.addColorStop(0.55, '#8a8a91');
+                headGrad.addColorStop(1, '#040405');
+
+                ctx.fillStyle = headGrad;
+                ctx.beginPath();
+                ctx.moveTo(135, 50);
+                ctx.quadraticCurveTo(256, 15, 377, 50);
+                ctx.lineTo(395, 165);
+                ctx.lineTo(340, 255);
+                ctx.lineTo(318, 455);
+                ctx.quadraticCurveTo(256, 505, 194, 455);
+                ctx.lineTo(172, 255);
+                ctx.lineTo(117, 165);
+                ctx.closePath();
+                ctx.fill();
+
+                // Insjunkna kindben & skuggad näsrygg
+                ctx.fillStyle = 'rgba(0,0,0,0.72)';
+                ctx.beginPath();
+                ctx.ellipse(160, 225, 22, 55, 0.25, 0, Math.PI * 2);
+                ctx.ellipse(352, 225, 22, 55, -0.25, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = '#18181b';
+                ctx.lineWidth = 7;
+                ctx.beginPath();
+                ctx.moveTo(256, 115);
+                ctx.lineTo(244, 175);
+                ctx.lineTo(256, 185);
+                ctx.lineTo(268, 175);
+                ctx.stroke();
+
+                // Kolsvarta tomma ögonhålor med små stirrande pupiller
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.ellipse(205, 128, 34, 40, -0.1, 0, Math.PI * 2);
+                ctx.ellipse(307, 128, 34, 40, 0.1, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#d4d4d8';
+                ctx.beginPath();
+                ctx.arc(207, 128, 3.5, 0, Math.PI * 2);
+                ctx.arc(305, 128, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Extremt utdragen, kolsvart gapande mun med vertikala senor
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.ellipse(256, 330, 58, 145, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = '#27272a';
+                ctx.lineWidth = 3;
+                [236, 256, 276].forEach((sx) => {
+                    ctx.beginPath();
+                    ctx.moveTo(sx, 195);
+                    ctx.lineTo(sx, 465);
+                    ctx.stroke();
+                });
+
+                ctx.fillStyle = '#c4c4cc';
+                for (let x = 212; x <= 300; x += 13) {
+                    ctx.fillRect(x, 188, 5, 22);
+                    ctx.fillRect(x, 452, 5, 22);
+                }
+
+            } else if (type === 'shadow') {
+                // INSPIRATION BILD 2: Skuggsiluett i mörkret med hatt-kontur, vita ögon och breda tandrader
+                ctx.fillStyle = '#030304';
+                ctx.fillRect(0, 0, 512, 512);
+
+                const aura = ctx.createRadialGradient(256, 256, 40, 256, 256, 230);
+                aura.addColorStop(0, '#121216');
+                aura.addColorStop(1, '#010101');
+                ctx.fillStyle = aura;
+                ctx.fillRect(0, 0, 512, 512);
+
+                // Mörk hatt & huvudsilhuett
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.ellipse(256, 155, 130, 42, -0.08, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(256, 260, 125, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Stirrande vita ögon i mörkret
+                ctx.fillStyle = '#f8fafc';
+                ctx.beginPath();
+                ctx.arc(218, 215, 15, 0, Math.PI * 2);
+                ctx.arc(294, 215, 15, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.arc(221, 215, 6, 0, Math.PI * 2);
+                ctx.arc(291, 215, 6, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Brett kusligt leende med både övre och undre tandrad
+                ctx.strokeStyle = '#e2e8f0';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(256, 265, 92, 0.16 * Math.PI, 0.84 * Math.PI);
+                ctx.stroke();
+
+                ctx.fillStyle = '#f1f5f9';
+                for (let a = 0.2 * Math.PI; a <= 0.8 * Math.PI; a += 0.085) {
+                    const tx = 256 + Math.cos(a) * 90;
+                    const ty = 265 + Math.sin(a) * 90;
+                    ctx.fillRect(tx - 5, ty - 14, 9, 26);
+                    ctx.strokeStyle = '#050505';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(tx - 6, ty - 1);
+                    ctx.lineTo(tx + 5, ty - 1);
+                    ctx.stroke();
+                }
+
+            } else if (type === 'jester') {
+                // INSPIRATION BILD 3: Vit narr med narrluva, svarta ögonstreck och långa sylvassa tänder
+                ctx.fillStyle = '#080406';
+                ctx.fillRect(0, 0, 512, 512);
+
+                // Narrluva med två horn
+                ctx.fillStyle = '#18090d';
+                ctx.beginPath();
+                ctx.moveTo(145, 135);
+                ctx.quadraticCurveTo(75, 25, 22, 65);
+                ctx.quadraticCurveTo(95, 145, 175, 175);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.moveTo(367, 135);
+                ctx.quadraticCurveTo(437, 25, 490, 65);
+                ctx.quadraticCurveTo(417, 145, 337, 175);
+                ctx.fill();
+
+                // Blek spetsig mask
+                ctx.fillStyle = '#ededf2';
+                ctx.beginPath();
+                ctx.moveTo(135, 125);
+                ctx.quadraticCurveTo(256, 80, 377, 125);
+                ctx.lineTo(395, 225);
+                ctx.lineTo(315, 492);
+                ctx.quadraticCurveTo(256, 512, 197, 492);
+                ctx.lineTo(117, 225);
+                ctx.closePath();
+                ctx.fill();
+
+                // Svarta clownsmink-streck & stirrande ögon
+                ctx.fillStyle = '#060608';
+                ctx.beginPath();
+                ctx.ellipse(205, 168, 28, 34, 0, 0, Math.PI * 2);
+                ctx.ellipse(307, 168, 28, 34, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillRect(199, 108, 12, 118);
+                ctx.fillRect(301, 108, 12, 118);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(205, 168, 12, 0, Math.PI * 2);
+                ctx.arc(307, 168, 12, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.arc(205, 168, 4.5, 0, Math.PI * 2);
+                ctx.arc(307, 168, 4.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Enormt gap med långa gulvita nåltänder
+                ctx.fillStyle = '#220303';
+                ctx.beginPath();
+                ctx.moveTo(152, 232);
+                ctx.quadraticCurveTo(256, 260, 360, 232);
+                ctx.lineTo(302, 476);
+                ctx.lineTo(210, 476);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.fillStyle = '#dfd3a8';
+                for (let x = 166; x <= 346; x += 13) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, 236);
+                    ctx.lineTo(x + 6, 362);
+                    ctx.lineTo(x + 12, 236);
+                    ctx.fill();
+
+                    ctx.beginPath();
+                    ctx.moveTo(x + 12, 472);
+                    ctx.lineTo(x + 18, 354);
+                    ctx.lineTo(x + 24, 472);
+                    ctx.fill();
+                }
+            } else if (type === 'starer') {
+                // LÅNGT SMALT MONSTER MED MUN ÄNDA NER TILL BRÖSTET (VISKAR "JAG SER DIG")
+                ctx.fillStyle = '#010101';
+                ctx.fillRect(0, 0, 512, 512);
+
+                const bodyGrad = ctx.createLinearGradient(0, 20, 0, 512);
+                bodyGrad.addColorStop(0, '#c4c4cc');
+                bodyGrad.addColorStop(0.35, '#686870');
+                bodyGrad.addColorStop(1, '#08080a');
+                ctx.fillStyle = bodyGrad;
+
+                ctx.beginPath();
+                ctx.moveTo(192, 24);
+                ctx.quadraticCurveTo(256, 8, 320, 24);
+                ctx.lineTo(334, 150);
+                ctx.lineTo(348, 512);
+                ctx.lineTo(164, 512);
+                ctx.lineTo(178, 150);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.ellipse(222, 82, 22, 26, 0, 0, Math.PI * 2);
+                ctx.ellipse(290, 82, 22, 26, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(222, 82, 5, 0, Math.PI * 2);
+                ctx.arc(290, 82, 5, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.ellipse(256, 318, 52, 182, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = '#2d2d32';
+                ctx.lineWidth = 2.5;
+                [232, 256, 280].forEach((sx) => {
+                    ctx.beginPath();
+                    ctx.moveTo(sx, 145);
+                    ctx.lineTo(sx, 492);
+                    ctx.stroke();
+                });
+            } else if (type === 'laugher') {
+                // EXAKT SOM DIN TECKNING: Hela kroppen & ansiktet frilagt utan bakgrund (står på golvet framför spelaren)
+                ctx.clearRect(0, 0, 512, 512);
+
+                // 1. Böjd svart kropp & två smala böjda ben med öppet valv nertill (exakt silhuett)
+                ctx.fillStyle = '#050506';
+                ctx.beginPath();
+                ctx.moveTo(132, 34);
+                ctx.quadraticCurveTo(256, 2, 385, 34);
+                ctx.quadraticCurveTo(435, 165, 456, 370);
+                ctx.lineTo(482, 512);
+                ctx.lineTo(395, 512);
+                ctx.quadraticCurveTo(368, 412, 338, 396);
+                ctx.quadraticCurveTo(295, 422, 232, 435);
+                ctx.lineTo(222, 512);
+                ctx.lineTo(138, 512);
+                ctx.quadraticCurveTo(106, 355, 86, 210);
+                ctx.quadraticCurveTo(96, 95, 132, 34);
+                ctx.closePath();
+                ctx.fill();
+
+                // Små bleka fingrar/hand nere till vänster på kroppen (som på bilden)
+                ctx.strokeStyle = '#d4d4d8';
+                ctx.lineWidth = 4.5;
+                ctx.lineCap = 'round';
+                [428, 439, 450, 461].forEach((fy, idx) => {
+                    ctx.beginPath();
+                    ctx.moveTo(148 + idx * 3, fy);
+                    ctx.quadraticCurveTo(168, fy + 2, 164 - idx * 2, fy + 9);
+                    ctx.stroke();
+                });
+
+                // 2. Blekt, skuggat och insjunket kranieansikte + utdragen käke
+                const headGrad = ctx.createRadialGradient(252, 92, 14, 256, 195, 220);
+                headGrad.addColorStop(0, '#f8fafc');
+                headGrad.addColorStop(0.42, '#a1a1aa');
+                headGrad.addColorStop(0.78, '#3f3f46');
+                headGrad.addColorStop(1, '#09090b');
+
+                ctx.fillStyle = headGrad;
+                ctx.beginPath();
+                ctx.moveTo(165, 24);
+                ctx.quadraticCurveTo(256, 8, 352, 24);
+                ctx.quadraticCurveTo(382, 72, 366, 122);
+                ctx.lineTo(336, 168);
+                ctx.lineTo(316, 398);
+                ctx.quadraticCurveTo(264, 468, 212, 398);
+                ctx.lineTo(186, 168);
+                ctx.lineTo(152, 118);
+                ctx.quadraticCurveTo(142, 68, 165, 24);
+                ctx.closePath();
+                ctx.fill();
+
+                // Mörk skärmmössa / skugga över pannan
+                ctx.fillStyle = '#070709';
+                ctx.beginPath();
+                ctx.ellipse(256, 20, 108, 24, -0.05, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Öron på sidorna
+                ctx.fillStyle = '#71717a';
+                ctx.beginPath();
+                ctx.ellipse(146, 88, 11, 24, -0.2, 0, Math.PI * 2);
+                ctx.ellipse(374, 82, 11, 24, 0.2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Insjunkna kindben & skuggad näsa med näsborrar
+                ctx.fillStyle = 'rgba(5, 5, 7, 0.78)';
+                ctx.beginPath();
+                ctx.ellipse(178, 145, 18, 42, 0.28, 0, Math.PI * 2);
+                ctx.ellipse(340, 145, 18, 42, -0.28, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = '#18181b';
+                ctx.lineWidth = 5.5;
+                ctx.beginPath();
+                ctx.moveTo(254, 68);
+                ctx.lineTo(242, 118);
+                ctx.lineTo(255, 126);
+                ctx.lineTo(268, 118);
+                ctx.stroke();
+
+                // 3. Två runda, kolsvarta ögonhålor med små stirrande pupiller
+                ctx.fillStyle = '#020202';
+                ctx.beginPath();
+                ctx.arc(212, 74, 24, 0, Math.PI * 2);
+                ctx.arc(296, 74, 24, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#a1a1aa';
+                ctx.beginPath();
+                ctx.arc(214, 74, 3, 0, Math.PI * 2);
+                ctx.arc(294, 74, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 4. Extremt utdragen, kolsvart gapande mun ända ner till bröstet/hakan
+                ctx.fillStyle = '#020202';
+                ctx.beginPath();
+                ctx.moveTo(204, 152);
+                ctx.quadraticCurveTo(258, 140, 312, 152);
+                ctx.lineTo(302, 392);
+                ctx.quadraticCurveTo(262, 444, 222, 392);
+                ctx.closePath();
+                ctx.fill();
+
+                // Senor, svalg & ojämna mörka tänder inuti gapet
+                ctx.strokeStyle = '#3f3f46';
+                ctx.lineWidth = 2.5;
+                [244, 258, 272].forEach((sx) => {
+                    ctx.beginPath();
+                    ctx.moveTo(sx, 160);
+                    ctx.lineTo(sx, 405);
+                    ctx.stroke();
+                });
+
+                ctx.fillStyle = '#71717a';
+                for (let x = 216; x <= 296; x += 10) {
+                    ctx.fillRect(x, 148, 3.5, 18);
+                    ctx.fillRect(x + 4, 388, 3.5, 18);
+                }
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // ==========================================
+        // 3. THREE.JS 3D-SCEN & SPELMOTOR
+        // ==========================================
+        let scene, camera, renderer;
+        let gameState = 'MENU';
+        let doorsOpenedCount = 0;
+        const TARGET_OPENS = 20;
+        let horrorFactor = 0.45;
+
+        // Ljus i sovrummet
+        let ambientLight, ceilingLight, flashlight, flashlightTarget;
+        let fairyLightMeshes = [];
+
+        // Dörrar & garderob
+        const doors = {
+            left:     { pivot: null, isOpen: false, targetAngle: 0, monsterHere: false, monsterType: 'jester', monsterTimer: 0, passiveStare: false },
+            right:    { pivot: null, isOpen: false, targetAngle: 0, monsterHere: false, monsterType: 'shadow', monsterTimer: 0, passiveStare: false },
+            wardrobe: { pivot: null, isOpen: false, targetAngle: 0, monsterHere: false, monsterType: 'hollow', monsterTimer: 0, passiveStare: false }
+        };
+
+        // 3D Monster-meshar
+        const monsters = {
+            hollow: null,
+            shadow: null,
+            jester: null,
+            starer: null,
+            laugher: null
+        };
+
+        // Spelarens position & rörelse
+        const POSITIONS = {
+            bed:      { pos: new THREE.Vector3(0, 1.65, 3.6),      lookAt: new THREE.Vector3(0, 1.5, -3.5),   name: 'Sängen' },
+            underBed: { pos: new THREE.Vector3(0, 0.25, 3.35),     lookAt: new THREE.Vector3(0, 0.35, -1.5),  name: 'Under sängen' },
+            corner:   { pos: new THREE.Vector3(-3.95, 1.15, 3.95), lookAt: new THREE.Vector3(-2.6, 1.25, 2.6),  name: 'Hörnet av rummet' },
+            left:     { pos: new THREE.Vector3(-2.6, 1.65, 0.2),   lookAt: new THREE.Vector3(-4.4, 1.55, 0.2),  name: 'Vänstra dörren' },
+            wardrobe: { pos: new THREE.Vector3(0, 1.65, -2.1),     lookAt: new THREE.Vector3(0, 1.6, -4.3),   name: 'Garderoben' },
+            right:    { pos: new THREE.Vector3(2.6, 1.65, 0.2),    lookAt: new THREE.Vector3(4.4, 1.55, 0.2),   name: 'Högra dörren' }
+        };
+
+        let currentSpot = 'bed';
+        let targetPos = POSITIONS.bed.pos.clone();
+        let targetLookAt = POSITIONS.bed.lookAt.clone();
+        let currentLookAt = POSITIONS.bed.lookAt.clone();
+        let isMoving = false;
+        let headBobTimer = 0;
+        let isHiding = false;
+        let isHidingInCorner = false;
+
+        // "JAG ÄR HÄR" & "BAHAHAH" intrångs-event
+        let roomIntruder = {
+            active: false,
+            eventType: 'imHere',
+            monsterType: 'hollow',
+            timer: 0,
+            walkProgress: 0,
+            enteredRoom: false
+        };
+
+        // Kamera-titta runt (Mus/Touch)
+        let isDragging = false;
+        let prevMouseX = 0;
+        let prevMouseY = 0;
+        let yawOffset = 0;
+        let pitchOffset = 0;
+
+        // Raycaster för att klicka på dörrar i 3D
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        const clickableObjects = [];
+        let monsterSpawnerInterval = null;
+
+        function init3D() {
+            const canvas = document.getElementById('game-canvas');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x09050a);
+            scene.fog = new THREE.FogExp2(0x080409, 0.085);
+
+            camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 40);
+            camera.position.copy(POSITIONS.bed.pos);
+
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+
+            // Mörkt från start så ficklampan står i centrum
+            ambientLight = new THREE.AmbientLight(0x2b1624, 0.24);
+            scene.add(ambientLight);
+
+            ceilingLight = new THREE.PointLight(0xffb6d9, 0.35, 11);
+            ceilingLight.position.set(0, 3.3, 0);
+            scene.add(ceilingLight);
+
+            // Stark, tydlig Ficklampskägla som följer spelarens blick
+            flashlight = new THREE.SpotLight(0xfff5eb, 2.35, 16, Math.PI / 4.8, 0.42, 1.0);
+            flashlight.position.copy(camera.position);
+            flashlightTarget = new THREE.Object3D();
+            scene.add(flashlightTarget);
+            flashlight.target = flashlightTarget;
+            scene.add(flashlight);
+
+            buildPinkBedroom();
+            buildMonsters();
+            setupControls();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function buildPinkBedroom() {
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0xffb7d5, roughness: 0.85 });
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0xffe4ef, roughness: 0.9 });
+            const ceilingMat = new THREE.MeshStandardMaterial({ color: 0xfff0f6, roughness: 0.9 });
+            const whiteWoodMat = new THREE.MeshStandardMaterial({ color: 0xfff7fa, roughness: 0.65 });
+            const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.4, metalness: 0.6 });
+
+            // Golv & Tak
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), ceilingMat);
+            ceiling.rotation.x = Math.PI / 2;
+            ceiling.position.y = 3.6;
+            scene.add(ceiling);
+
+            // Väggar med dörröppningar
+            const backWallLeft = new THREE.Mesh(new THREE.BoxGeometry(3.5, 3.6, 0.2), wallMat);
+            backWallLeft.position.set(-2.75, 1.8, -4.5);
+            const backWallRight = new THREE.Mesh(new THREE.BoxGeometry(3.5, 3.6, 0.2), wallMat);
+            backWallRight.position.set(2.75, 1.8, -4.5);
+            const backWallTop = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.85, 0.2), wallMat);
+            backWallTop.position.set(0, 3.175, -4.5);
+            scene.add(backWallLeft, backWallRight, backWallTop);
+
+            const frontWall = new THREE.Mesh(new THREE.BoxGeometry(9, 3.6, 0.2), wallMat);
+            frontWall.position.set(0, 1.8, 4.5);
+            scene.add(frontWall);
+
+            const leftWallFront = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, 4.05), wallMat);
+            leftWallFront.position.set(-4.5, 1.8, 2.475);
+            const leftWallBack = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, 4.05), wallMat);
+            leftWallBack.position.set(-4.5, 1.8, -2.475);
+            const leftWallTop = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.95, 1.3), wallMat);
+            leftWallTop.position.set(-4.5, 3.125, 0.2);
+            scene.add(leftWallFront, leftWallBack, leftWallTop);
+
+            const rightWallFront = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, 4.05), wallMat);
+            rightWallFront.position.set(4.5, 1.8, 2.475);
+            const rightWallBack = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, 4.05), wallMat);
+            rightWallBack.position.set(4.5, 1.8, -2.475);
+            const rightWallTop = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.95, 1.3), wallMat);
+            rightWallTop.position.set(4.5, 3.125, 0.2);
+            scene.add(rightWallFront, rightWallBack, rightWallTop);
+
+            // Svarta utrymmen bakom dörrarna
+            const darkVoidMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+            const voidLeft = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.5, 3.5), darkVoidMat);
+            voidLeft.position.set(-5.8, 1.75, 0.2);
+            const voidRight = new THREE.Mesh(new THREE.BoxGeometry(2.5, 3.5, 3.5), darkVoidMat);
+            voidRight.position.set(5.8, 1.75, 0.2);
+            const voidWardrobe = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.5, 2.5), darkVoidMat);
+            voidWardrobe.position.set(0, 1.75, -5.8);
+            scene.add(voidLeft, voidRight, voidWardrobe);
+
+            // --- SKAPA DE TRE INTERAKTIVA DÖRRARNA (STÄNGDA HELA VÄGEN MOT KARMEN) ---
+            doors.left.pivot = createDoorMesh({
+                x: -4.5, y: 0, z: -0.45,
+                rotY: -Math.PI / 2,
+                width: 1.32, height: 2.66,
+                color: 0xfff0f5,
+                doorKey: 'left'
+            });
+
+            doors.right.pivot = createDoorMesh({
+                x: 4.5, y: 0, z: 0.85,
+                rotY: Math.PI / 2,
+                width: 1.32, height: 2.66,
+                color: 0xfff0f5,
+                doorKey: 'right'
+            });
+
+            doors.wardrobe.pivot = createDoorMesh({
+                x: -1.0, y: 0, z: -4.52,
+                rotY: 0,
+                width: 2.02, height: 2.76,
+                color: 0xffc1e3,
+                doorKey: 'wardrobe',
+                isWardrobe: true
+            });
+
+            // Stabilt dörrfoder runt alla tre dörrar
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0xffe4ef, roughness: 0.7 });
+            const lFrameTop = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 1.46), frameMat);
+            lFrameTop.position.set(-4.5, 2.7, 0.2);
+            const lFrameA = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.7, 0.08), frameMat);
+            lFrameA.position.set(-4.5, 1.35, -0.49);
+            const lFrameB = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.7, 0.08), frameMat);
+            lFrameB.position.set(-4.5, 1.35, 0.89);
+            scene.add(lFrameTop, lFrameA, lFrameB);
+
+            const rFrameTop = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 1.46), frameMat);
+            rFrameTop.position.set(4.5, 2.7, 0.2);
+            const rFrameA = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.7, 0.08), frameMat);
+            rFrameA.position.set(4.5, 1.35, -0.49);
+            const rFrameB = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.7, 0.08), frameMat);
+            rFrameB.position.set(4.5, 1.35, 0.89);
+            scene.add(rFrameTop, rFrameA, rFrameB);
+
+            const wFrameTop = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.1, 0.16), frameMat);
+            wFrameTop.position.set(0, 2.8, -4.5);
+            const wFrameA = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.8, 0.16), frameMat);
+            wFrameA.position.set(-1.04, 1.4, -4.5);
+            const wFrameB = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.8, 0.16), frameMat);
+            wFrameB.position.set(1.04, 1.4, -4.5);
+            scene.add(wFrameTop, wFrameA, wFrameB);
+
+            // --- MAXIMALISTISKT & STÖKIGT SOVRUM ---
+            const rug = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.3, 2.3, 0.02, 32),
+                new THREE.MeshStandardMaterial({ color: 0xff69b4, roughness: 1 })
+            );
+            rug.position.set(0, 0.01, 0.2);
+            scene.add(rug);
+
+            const rug2 = new THREE.Mesh(
+                new THREE.BoxGeometry(1.7, 0.025, 1.1),
+                new THREE.MeshStandardMaterial({ color: 0xfbcfe8, roughness: 0.95 })
+            );
+            rug2.position.set(-1.3, 0.015, -1.3);
+            rug2.rotation.y = 0.25;
+            scene.add(rug2);
+
+            // Säng med utrymme under
+            const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 2.6), whiteWoodMat);
+            bedFrame.position.set(0, 0.56, 3.1);
+            const legPositions = [[-1.0, 0.225, 1.9], [1.0, 0.225, 1.9], [-1.0, 0.225, 4.3], [1.0, 0.225, 4.3]];
+            legPositions.forEach(([lx, ly, lz]) => {
+                const bLeg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.45, 0.14), whiteWoodMat);
+                bLeg.position.set(lx, ly, lz);
+                scene.add(bLeg);
+            });
+            const headboard = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.35, 0.15), whiteWoodMat);
+            headboard.position.set(0, 0.72, 4.35);
+            const mattress = new THREE.Mesh(
+                new THREE.BoxGeometry(2.05, 0.24, 2.45),
+                new THREE.MeshStandardMaterial({ color: 0xff85c0, roughness: 0.8 })
+            );
+            mattress.position.set(0, 0.78, 3.1);
+            const blanket = new THREE.Mesh(
+                new THREE.BoxGeometry(2.12, 0.14, 1.55),
+                new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.9 })
+            );
+            blanket.position.set(0.05, 0.87, 2.65);
+            blanket.rotation.y = 0.06;
+
+            const pillow1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.18, 0.48), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+            pillow1.position.set(-0.5, 0.95, 3.9);
+            pillow1.rotation.z = 0.1;
+            const pillow2 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.18, 0.48), new THREE.MeshStandardMaterial({ color: 0xfce7f3 }));
+            pillow2.position.set(0.5, 0.95, 3.9);
+            pillow2.rotation.z = -0.14;
+            const heartPillow = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), new THREE.MeshStandardMaterial({ color: 0xec4899 }));
+            heartPillow.scale.set(1.2, 0.6, 1.1);
+            heartPillow.position.set(0, 1.02, 3.65);
+            scene.add(bedFrame, headboard, mattress, blanket, pillow1, pillow2, heartPillow);
+
+            // Sängbord med sänglampa & stök
+            const nightstand = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.65, 0.65), whiteWoodMat);
+            nightstand.position.set(1.55, 0.325, 4.0);
+            const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.25, 16), new THREE.MeshStandardMaterial({ color: 0xffd1e6 }));
+            lampBase.position.set(1.55, 0.77, 4.0);
+            const lampShade = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.14, 0.24, 0.26, 16),
+                new THREE.MeshStandardMaterial({ color: 0xff69b4, emissive: 0xff1493, emissiveIntensity: 0.3 })
+            );
+            lampShade.position.set(1.55, 0.98, 4.0);
+            scene.add(nightstand, lampBase, lampShade);
+
+            // Skrivbord (placerat så att vänstra hörnet -3.95, 3.95 är ett öppet gömställe)
+            const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 0.78), whiteWoodMat);
+            deskTop.position.set(-2.35, 0.78, 3.95);
+            [[-3.12, 3.65], [-1.58, 3.65], [-3.12, 4.25], [-1.58, 4.25]].forEach(([lx, lz]) => {
+                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.78, 0.08), whiteWoodMat);
+                leg.position.set(lx, 0.39, lz);
+                scene.add(leg);
+            });
+            const chairSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 16), new THREE.MeshStandardMaterial({ color: 0xf472b6 }));
+            chairSeat.position.set(-2.35, 0.48, 3.15);
+            chairSeat.rotation.y = 0.55;
+            const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.08), new THREE.MeshStandardMaterial({ color: 0xf472b6 }));
+            chairBack.position.set(-2.22, 0.73, 2.94);
+            chairBack.rotation.y = 0.55;
+            const chairLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.22, 0.48, 12), darkMetalMat);
+            chairLeg.position.set(-2.35, 0.24, 3.15);
+
+            const monitorStand = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.15), darkMetalMat);
+            monitorStand.position.set(-2.35, 0.88, 4.12);
+            const monitorScreen = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.45, 0.04), new THREE.MeshStandardMaterial({ color: 0x18181b, emissive: 0x3b0764, emissiveIntensity: 0.35 }));
+            monitorScreen.position.set(-2.35, 1.15, 4.12);
+            scene.add(deskTop, chairSeat, chairBack, chairLeg, monitorStand, monitorScreen);
+
+            // Hög bokhylla fullproppad med prylar
+            const shelfFrame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.2, 0.38), whiteWoodMat);
+            shelfFrame.position.set(2.4, 1.1, -4.22);
+            scene.add(shelfFrame);
+            const bookColors = [0xff69b4, 0x9333ea, 0xfbbf24, 0x38bdf8, 0xf43f5e, 0xa855f7, 0xfb7185];
+            [0.45, 0.95, 1.45, 1.95].forEach((sy, rowIdx) => {
+                for (let b = 0; b < 9; b++) {
+                    const book = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.08, 0.28 + (b % 3) * 0.04, 0.24),
+                        new THREE.MeshStandardMaterial({ color: bookColors[(b + rowIdx) % bookColors.length] })
+                    );
+                    book.position.set(1.98 + b * 0.1, sy, -4.12);
+                    if (b === 7) book.rotation.z = 0.28;
+                    scene.add(book);
+                }
+            });
+
+            // Byrå & spegel
+            const dresser = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.9, 0.48), whiteWoodMat);
+            dresser.position.set(-2.45, 0.45, -4.18);
+            const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.15, 0.06), new THREE.MeshStandardMaterial({ color: 0xf472b6 }));
+            mirrorFrame.position.set(-2.45, 1.55, -4.38);
+            const mirrorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.02, 0.07), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.9, roughness: 0.15 }));
+            mirrorGlass.position.set(-2.45, 1.55, -4.37);
+            scene.add(dresser, mirrorFrame, mirrorGlass);
+
+            // Klädhögar, slängda tröjor, skokartonger och prylar
+            const clothColors = [0xf472b6, 0xec4899, 0xa855f7, 0xfef08a, 0xfb7185, 0xc084fc, 0xffffff, 0xf43f5e];
+            const clutterSpots = [
+                [-1.6, 0.08, 2.2], [-1.9, 0.12, 2.0], [-1.4, 0.06, 1.8],
+                [1.8, 0.09, 2.5], [2.1, 0.07, 2.1], [1.5, 0.06, 1.6],
+                [-3.2, 0.08, -1.8], [-2.8, 0.11, -2.2], [-3.5, 0.07, -1.2],
+                [3.1, 0.08, -2.0], [3.4, 0.12, -1.5], [2.8, 0.06, -2.5],
+                [1.2, 0.07, -3.2], [-1.3, 0.08, -3.1], [3.6, 0.09, 2.8]
+            ];
+            clutterSpots.forEach(([cx, cy, cz], idx) => {
+                const pile = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(0.22 + (idx % 3) * 0.07, 1),
+                    new THREE.MeshStandardMaterial({ color: clothColors[idx % clothColors.length], roughness: 0.95 })
+                );
+                pile.scale.set(1.4, 0.55, 1.2);
+                pile.position.set(cx, cy, cz);
+                pile.rotation.y = idx * 0.9;
+                scene.add(pile);
+            });
+
+            // Skokartonger & väskor
+            [[3.3, 0.14, 3.4, 0xff85c0], [3.45, 0.36, 3.45, 0xfce7f3], [-3.6, 0.14, 2.4, 0xd8b4fe], [1.6, 0.12, -3.6, 0xfda4af]].forEach(([bx, by, bz, col], idx) => {
+                const box = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.45, 0.22, 0.32),
+                    new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 })
+                );
+                box.position.set(bx, by, bz);
+                box.rotation.y = idx * 0.4;
+                scene.add(box);
+            });
+
+            // Överfull tvättkorg
+            const basket = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.32, 0.24, 0.58, 16),
+                new THREE.MeshStandardMaterial({ color: 0xfce7f3, roughness: 0.8 })
+            );
+            basket.position.set(3.8, 0.29, -3.6);
+            scene.add(basket);
+            for (let c = 0; c < 5; c++) {
+                const overflowCloth = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.18, 10, 10),
+                    new THREE.MeshStandardMaterial({ color: clothColors[c] })
+                );
+                overflowCloth.position.set(3.8 + (c - 2) * 0.08, 0.62 + (c % 2) * 0.06, -3.6 + ((c % 3) - 1) * 0.08);
+                scene.add(overflowCloth);
+            }
+
+            // Affischer & tavlor på väggarna
+            const posterSpecs = [
+                { x: -3.2, y: 2.15, z: -4.38, ry: 0, w: 0.75, h: 0.95, col: 0xf472b6 },
+                { x: -1.65, y: 2.35, z: -4.38, ry: 0, w: 0.55, h: 0.7, col: 0xc084fc },
+                { x: 1.55, y: 2.3, z: -4.38, ry: 0, w: 0.65, h: 0.85, col: 0xfb7185 },
+                { x: 3.55, y: 2.0, z: -4.38, ry: 0, w: 0.8, h: 1.0, col: 0xfbbf24 },
+                { x: -4.38, y: 2.05, z: -2.2, ry: Math.PI / 2, w: 0.85, h: 1.05, col: 0xec4899 },
+                { x: -4.38, y: 1.95, z: -3.3, ry: Math.PI / 2, w: 0.65, h: 0.8, col: 0xa855f7 },
+                { x: -4.38, y: 2.1, z: 2.1, ry: Math.PI / 2, w: 0.8, h: 0.95, col: 0xf43f5e },
+                { x: 4.38, y: 2.05, z: -2.1, ry: -Math.PI / 2, w: 0.85, h: 1.05, col: 0xf472b6 },
+                { x: 4.38, y: 2.15, z: 2.3, ry: -Math.PI / 2, w: 0.75, h: 0.95, col: 0x38bdf8 },
+                { x: -1.5, y: 2.1, z: 4.38, ry: Math.PI, w: 0.9, h: 1.1, col: 0xec4899 },
+                { x: 1.5, y: 2.1, z: 4.38, ry: Math.PI, w: 0.9, h: 1.1, col: 0xc084fc }
+            ];
+            posterSpecs.forEach(p => {
+                const frame = new THREE.Mesh(
+                    new THREE.BoxGeometry(p.w + 0.06, p.h + 0.06, 0.03),
+                    new THREE.MeshStandardMaterial({ color: 0xffffff })
+                );
+                frame.position.set(p.x, p.y, p.z);
+                frame.rotation.y = p.ry;
+                const art = new THREE.Mesh(
+                    new THREE.BoxGeometry(p.w, p.h, 0.04),
+                    new THREE.MeshStandardMaterial({ color: p.col })
+                );
+                art.position.set(p.x, p.y, p.z);
+                art.rotation.y = p.ry;
+                scene.add(frame, art);
+            });
+
+            // Ljusslinga längs bakre väggen
+            for (let i = -8; i <= 8; i++) {
+                const bulbMat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xff77bc : 0xffe4f2 });
+                const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), bulbMat);
+                const bx = i * 0.48;
+                const by = 3.1 - Math.abs(Math.sin(i * 0.5)) * 0.25;
+                bulb.position.set(bx, by, -4.36);
+                scene.add(bulb);
+                fairyLightMeshes.push(bulb);
+            }
+
+            // Fönster med gardiner
+            const windowFrame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 1.3), whiteWoodMat);
+            windowFrame.position.set(4.42, 2.0, -2.5);
+            const windowGlass = new THREE.Mesh(
+                new THREE.BoxGeometry(0.09, 1.32, 1.12),
+                new THREE.MeshStandardMaterial({ color: 0x090d16, emissive: 0x0f172a, emissiveIntensity: 0.35 })
+            );
+            windowGlass.position.set(4.42, 2.0, -2.5);
+            const curtainMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.9 });
+            const curtainL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.75, 0.32), curtainMat);
+            curtainL.position.set(4.38, 1.95, -3.15);
+            const curtainR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.75, 0.32), curtainMat);
+            curtainR.position.set(4.38, 1.95, -1.85);
+            scene.add(windowFrame, windowGlass, curtainL, curtainR);
+
+            // Gosedjur på sängen & golvet
+            function addPlushie(px, py, pz, bodyCol, scale = 1) {
+                const plushGroup = new THREE.Group();
+                const bearMat = new THREE.MeshStandardMaterial({ color: bodyCol, roughness: 0.95 });
+                const bHead = new THREE.Mesh(new THREE.SphereGeometry(0.14 * scale, 14, 14), bearMat);
+                bHead.position.set(0, 0.24 * scale, 0);
+                const bBody = new THREE.Mesh(new THREE.SphereGeometry(0.17 * scale, 14, 14), bearMat);
+                bBody.position.set(0, 0.05 * scale, 0);
+                const earL = new THREE.Mesh(new THREE.SphereGeometry(0.055 * scale, 10, 10), bearMat);
+                earL.position.set(-0.11 * scale, 0.35 * scale, 0);
+                const earR = new THREE.Mesh(new THREE.SphereGeometry(0.055 * scale, 10, 10), bearMat);
+                earR.position.set(0.11 * scale, 0.35 * scale, 0);
+                plushGroup.add(bHead, bBody, earL, earR);
+                plushGroup.position.set(px, py, pz);
+                scene.add(plushGroup);
+            }
+            addPlushie(0.65, 0.95, 3.55, 0xd48c6a, 1.0);
+            addPlushie(-0.55, 0.95, 3.45, 0xf9a8d4, 0.85);
+            addPlushie(-2.5, 0.14, 3.9, 0xc084fc, 1.1);
+            addPlushie(2.9, 0.14, 1.4, 0xfda4af, 0.9);
+        }
+
+        function createDoorMesh({ x, y, z, rotY, width, height, color, doorKey, isWardrobe = false }) {
+            const pivot = new THREE.Group();
+            pivot.position.set(x, y, z);
+            pivot.rotation.y = rotY;
+            scene.add(pivot);
+
+            const doorMat = new THREE.MeshStandardMaterial({
+                color,
+                roughness: 0.6,
+                polygonOffset: true,
+                polygonOffsetFactor: 1,
+                polygonOffsetUnits: 1
+            });
+            const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(width - 0.02, height - 0.02, 0.08), doorMat);
+            doorMesh.position.set(width / 2, height / 2, 0);
+            doorMesh.userData = { doorKey };
+            pivot.add(doorMesh);
+
+            const knobMat = new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.8, roughness: 0.2 });
+            const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 16), knobMat);
+            knob.position.set(width - 0.16, height * 0.46, 0.07);
+            pivot.add(knob);
+
+            if (isWardrobe) {
+                const seam = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.03, height - 0.1, 0.1),
+                    new THREE.MeshStandardMaterial({ color: 0xd98cb3 })
+                );
+                seam.position.set(width / 2, height / 2, 0);
+                pivot.add(seam);
+            }
+
+            clickableObjects.push(doorMesh);
+            return pivot;
+        }
+
+        // --- SKAPA DE LÄSKIGA MONSTREN FRÅN BILDERNA ---
+        function buildMonsters() {
+            monsters.hollow = createMonsterEntity('hollow');
+            monsters.hollow.visible = false;
+            scene.add(monsters.hollow);
+
+            monsters.shadow = createMonsterEntity('shadow');
+            monsters.shadow.visible = false;
+            scene.add(monsters.shadow);
+
+            monsters.jester = createMonsterEntity('jester');
+            monsters.jester.visible = false;
+            scene.add(monsters.jester);
+
+            monsters.starer = createMonsterEntity('starer');
+            monsters.starer.visible = false;
+            scene.add(monsters.starer);
+
+            // Stående frilagt monster (från din teckning) som står på golvet framför spelaren i hörnet vid "BAHAHAH"
+            const laugherGroup = new THREE.Group();
+            const laughTex = createMonsterFaceTexture('laugher');
+            const laughPlane = new THREE.Mesh(
+                new THREE.PlaneGeometry(1.45, 1.95),
+                new THREE.MeshBasicMaterial({ map: laughTex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide })
+            );
+            laughPlane.position.y = 0.975;
+            const laughGlow = new THREE.PointLight(0xffffff, 1.35, 3.0);
+            laughGlow.position.set(0, 1.35, 0.65);
+            laugherGroup.add(laughPlane, laughGlow);
+            laugherGroup.visible = false;
+            monsters.laugher = laugherGroup;
+            scene.add(monsters.laugher);
+        }
+
+        function createMonsterEntity(type) {
+            const group = new THREE.Group();
+            const isStarer = type === 'starer';
+            const bodyHeight = isStarer ? 2.45 : 2.15;
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x020202, roughness: 0.95 });
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(isStarer ? 0.18 : 0.24, isStarer ? 0.22 : 0.34, bodyHeight, 14), bodyMat);
+            body.position.y = bodyHeight / 2 + 0.1;
+            group.add(body);
+
+            // Smala, långa svarta ben som syns under sängen
+            const legMat = new THREE.MeshStandardMaterial({ color: 0x010101, roughness: 0.9 });
+            const leftLeg = new THREE.Group();
+            leftLeg.position.set(-0.14, 0.58, 0);
+            const lShin = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.028, 0.62, 10), legMat);
+            lShin.position.y = -0.31;
+            const lFoot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.24), legMat);
+            lFoot.position.set(0, -0.60, 0.08);
+            leftLeg.add(lShin, lFoot);
+
+            const rightLeg = new THREE.Group();
+            rightLeg.position.set(0.14, 0.58, 0);
+            const rShin = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.028, 0.62, 10), legMat);
+            rShin.position.y = -0.31;
+            const rFoot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.24), legMat);
+            rFoot.position.set(0, -0.60, 0.08);
+            rightLeg.add(rShin, rFoot);
+
+            group.add(leftLeg, rightLeg);
+            group.userData.leftLeg = leftLeg;
+            group.userData.rightLeg = rightLeg;
+
+            // Långa spretiga skuggarmar med klor
+            [-1, 1].forEach((side) => {
+                const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.025, isStarer ? 1.45 : 1.25, 8), bodyMat);
+                arm.position.set(side * (isStarer ? 0.28 : 0.34), isStarer ? 1.55 : 1.35, 0.12);
+                arm.rotation.z = side * -0.18;
+                arm.rotation.x = -0.25;
+                group.add(arm);
+
+                for (let f = -1; f <= 1; f++) {
+                    const claw = new THREE.Mesh(
+                        new THREE.ConeGeometry(0.015, 0.16, 6),
+                        new THREE.MeshBasicMaterial({ color: 0x9ca3af })
+                    );
+                    claw.position.set(side * (isStarer ? 0.38 : 0.44) + f * 0.02, 0.78, 0.3);
+                    claw.rotation.x = Math.PI * 0.85;
+                    group.add(claw);
+                }
+            });
+
+            const tex = createMonsterFaceTexture(type);
+            const faceMat = new THREE.MeshBasicMaterial({ map: tex, transparent: false });
+            const facePlane = new THREE.Mesh(new THREE.PlaneGeometry(isStarer ? 0.72 : 0.82, isStarer ? 1.45 : 1.05), faceMat);
+            facePlane.position.set(0, isStarer ? 1.72 : 1.78, isStarer ? 0.22 : 0.28);
+            group.add(facePlane);
+
+            const eyeGlow = new THREE.PointLight(type === 'jester' ? 0xff2222 : 0xd4d4d8, isStarer ? 0.45 : 0.75, 2.2);
+            eyeGlow.position.set(0, isStarer ? 1.9 : 1.85, 0.55);
+            group.add(eyeGlow);
+
+            return group;
+        }
+
+        // --- STYRNING & INTERAKTION ---
+        function moveToTarget(spotKey) {
+            if (gameState !== 'PLAYING') return;
+            if (currentSpot === spotKey && !isMoving && !isHiding && !isHidingInCorner) return;
+
+            closeAllDoors();
+            isHiding = false;
+            isHidingInCorner = false;
+
+            currentSpot = spotKey;
+            targetPos.copy(POSITIONS[spotKey].pos);
+            targetLookAt.copy(POSITIONS[spotKey].lookAt);
+            yawOffset = 0;
+            pitchOffset = 0;
+            isMoving = true;
+
+            document.getElementById('current-spot').textContent = POSITIONS[spotKey].name;
+            updateInteractPrompt();
+        }
+
+        // Göm dig under sängen när någon säger "JAG ÄR HÄR"
+        function hideUnderBed() {
+            if (gameState !== 'PLAYING') return;
+            closeAllDoors();
+            isHiding = true;
+            isHidingInCorner = false;
+            currentSpot = 'underBed';
+            targetPos.copy(POSITIONS.underBed.pos);
+            targetLookAt.copy(POSITIONS.underBed.lookAt);
+            yawOffset = 0;
+            pitchOffset = 0;
+            isMoving = true;
+
+            document.getElementById('current-spot').textContent = 'Under sängen';
+            document.getElementById('interact-prompt').classList.add('hidden');
+            if (roomIntruder.eventType === 'imHere') {
+                document.getElementById('intruder-alert-box').classList.add('hidden');
+            }
+
+            const statusEl = document.getElementById('status-message');
+            statusEl.textContent = "Du gömmer dig under sängen... håll andan...";
+            statusEl.style.opacity = '1';
+        }
+
+        // Spring till hörnet av rummet och göm dig när du hör "BAHAHAH"
+        function hideInCorner() {
+            if (gameState !== 'PLAYING') return;
+            closeAllDoors();
+            isHiding = false;
+            isHidingInCorner = true;
+            currentSpot = 'corner';
+            targetPos.copy(POSITIONS.corner.pos);
+            targetLookAt.copy(POSITIONS.corner.lookAt);
+            yawOffset = 0;
+            pitchOffset = 0;
+            isMoving = true;
+
+            document.getElementById('current-spot').textContent = 'Hörnet av rummet';
+            document.getElementById('interact-prompt').classList.add('hidden');
+            if (roomIntruder.eventType === 'bahahah') {
+                document.getElementById('intruder-alert-box').classList.add('hidden');
+            }
+
+            const statusEl = document.getElementById('status-message');
+            statusEl.textContent = "Du trycker dig mot hörnet av rummet...";
+            statusEl.style.opacity = '1';
+        }
+
+        function closeAllDoors() {
+            doors.left.isOpen = false;
+            doors.right.isOpen = false;
+            doors.wardrobe.isOpen = false;
+            doors.left.passiveStare = false;
+            doors.right.passiveStare = false;
+            doors.wardrobe.passiveStare = false;
+            if (!roomIntruder.active) {
+                monsters.hollow.visible = false;
+                monsters.shadow.visible = false;
+                monsters.jester.visible = false;
+                monsters.starer.visible = false;
+                if (monsters.laugher) monsters.laugher.visible = false;
+            }
+        }
+
+        function updateInteractPrompt() {
+            const promptEl = document.getElementById('interact-prompt');
+            if (gameState === 'PLAYING' && !isMoving && !isHiding && !isHidingInCorner && currentSpot !== 'bed' && currentSpot !== 'underBed' && currentSpot !== 'corner' && !doors[currentSpot].isOpen) {
+                promptEl.classList.remove('hidden');
+            } else {
+                promptEl.classList.add('hidden');
+            }
+        }
+
+        function interactWithDoor() {
+            if (gameState !== 'PLAYING' || isMoving || isHiding || isHidingInCorner) return;
+            if (currentSpot === 'bed' || currentSpot === 'underBed' || currentSpot === 'corner') return;
+
+            const doorObj = doors[currentSpot];
+            if (doorObj.isOpen) return;
+
+            doorObj.isOpen = true;
+            playDoorCreak();
+            document.getElementById('interact-prompt').classList.add('hidden');
+
+            if (doorObj.monsterHere) {
+                setTimeout(() => {
+                    triggerJumpScare(doorObj.monsterType);
+                }, 220);
+            } else {
+                // Monstret med stor mun ner till bröstet kommer OFTARE (62% chans efter första dörren)
+                const showStarer = doorsOpenedCount >= 1 && Math.random() < 0.62;
+                if (showStarer) {
+                    doorObj.passiveStare = true;
+                    const starer = monsters.starer;
+                    starer.visible = true;
+                    if (currentSpot === 'left') {
+                        starer.position.set(-5.0, 0, 0.2);
+                        starer.rotation.y = Math.PI / 2;
+                    } else if (currentSpot === 'right') {
+                        starer.position.set(5.0, 0, 0.2);
+                        starer.rotation.y = -Math.PI / 2;
+                    } else if (currentSpot === 'wardrobe') {
+                        starer.position.set(0, 0, -5.0);
+                        starer.rotation.y = 0;
+                    }
+                    playISeeYouWhisper();
+                }
+
+                doorsOpenedCount++;
+                document.getElementById('score-count').textContent = doorsOpenedCount;
+
+                horrorFactor = Math.min(1, 0.45 + (doorsOpenedCount / TARGET_OPENS) * 0.55);
+                updateAtmosphere();
+
+                const statusEl = document.getElementById('status-message');
+                if (showStarer) {
+                    statusEl.textContent = `Den bara stirrar på dig... (${doorsOpenedCount}/20)`;
+                } else if (doorsOpenedCount === 1) {
+                    statusEl.textContent = "Det var tomt... men mörkret kryper närmare...";
+                } else if (doorsOpenedCount < TARGET_OPENS) {
+                    statusEl.textContent = `Tomt! (${doorsOpenedCount}/20) Lyssna noga efter 3 bankningar...`;
+                }
+                statusEl.style.opacity = '1';
+                setTimeout(() => { statusEl.style.opacity = '0'; }, 2400);
+
+                if (doorsOpenedCount >= TARGET_OPENS) {
+                    setTimeout(triggerWin, 600);
+                    return;
+                }
+
+                setTimeout(() => {
+                    if (gameState === 'PLAYING' && currentSpot !== 'bed' && !isHiding && !isHidingInCorner) {
+                        doorObj.isOpen = false;
+                        doorObj.passiveStare = false;
+                        monsters.starer.visible = false;
+                        updateInteractPrompt();
+                    }
+                }, showStarer ? 2300 : 1300);
+            }
+        }
+
+        function updateAtmosphere() {
+            const cIntensity = Math.max(0.02, 0.35 * (1 - horrorFactor));
+            ceilingLight.intensity = cIntensity;
+
+            const aIntensity = Math.max(0.04, 0.24 * (1 - horrorFactor * 0.85));
+            ambientLight.intensity = aIntensity;
+
+            scene.fog.density = 0.085 + horrorFactor * 0.14;
+
+            if (ambientGain && audioCtx) {
+                ambientGain.gain.setTargetAtTime(0.06 + horrorFactor * 0.14, audioCtx.currentTime, 0.5);
+            }
+
+            if (horrorFactor > 0.7) {
+                fairyLightMeshes.forEach((bulb, idx) => {
+                    if (idx % 2 === 0) bulb.material.color.setHex(0x18040a);
+                });
+            }
+        }
+
+        // --- MONSTER AI & 3 BANKNINGAR / "JAG ÄR HÄR" / "BAHAHAH" ---
+        function startMonsterLogic() {
+            if (monsterSpawnerInterval) clearInterval(monsterSpawnerInterval);
+
+            monsterSpawnerInterval = setInterval(() => {
+                if (gameState !== 'PLAYING') return;
+                if (doorsOpenedCount < 1) return;
+                if (roomIntruder.active) return;
+
+                const keys = ['left', 'wardrobe', 'right'];
+                const activeCount = keys.filter(k => doors[k].monsterHere).length;
+                if (activeCount >= 1) return;
+
+                // Efter minst 2 öppnade dörrar kan antingen "BAHAHAH" (hörnet) eller "JAG ÄR HÄR" (under sängen) hända
+                if (doorsOpenedCount >= 2 && Math.random() < 0.48) {
+                    if (Math.random() < 0.5) {
+                        triggerBahahahEvent();
+                    } else {
+                        triggerRoomIntruder();
+                    }
+                    return;
+                }
+
+                // Annars: välj en dörr och banka 3 gånger
+                const chosenKey = keys[Math.floor(Math.random() * keys.length)];
+                const door = doors[chosenKey];
+
+                door.monsterHere = true;
+                door.monsterTimer = 8.0 + Math.random() * 2.0;
+
+                playMonsterApproachSound(chosenKey);
+
+                setTimeout(() => {
+                    if (gameState === 'PLAYING' && door.monsterHere) {
+                        playThreeKnocks(chosenKey);
+                    }
+                }, 1300);
+
+            }, 5400);
+        }
+
+        // Starta händelsen där en röst säger "JAG ÄR HÄR" och spelaren måste gömma sig under sängen
+        function triggerRoomIntruder() {
+            const types = ['hollow', 'shadow', 'jester'];
+            const chosenMonster = types[Math.floor(Math.random() * types.length)];
+
+            roomIntruder.active = true;
+            roomIntruder.eventType = 'imHere';
+            roomIntruder.monsterType = chosenMonster;
+            roomIntruder.timer = 3.5;
+            roomIntruder.walkProgress = 0;
+            roomIntruder.enteredRoom = false;
+
+            playImHereVoice();
+
+            document.getElementById('intruder-alert-title').textContent = '"JAG ÄR HÄR..."';
+            document.getElementById('intruder-alert-sub').innerHTML = 'NÅGOT KOMMER IN I RUMMET! GÖM DIG UNDER SÄNGEN! (<span id="intruder-countdown">3.5</span>s)';
+            document.getElementById('btn-hide-center').classList.remove('hidden');
+            document.getElementById('btn-corner-center').classList.add('hidden');
+
+            document.getElementById('vignette').classList.add('danger-pulse');
+            document.getElementById('intruder-alert-box').classList.remove('hidden');
+            document.getElementById('interact-prompt').classList.add('hidden');
+        }
+
+        // Starta händelsen där du hör "BAHAHAH" och måste springa till hörnet och gömma dig
+        function triggerBahahahEvent() {
+            roomIntruder.active = true;
+            roomIntruder.eventType = 'bahahah';
+            roomIntruder.monsterType = 'jester';
+            roomIntruder.timer = 3.6;
+            roomIntruder.walkProgress = 0;
+            roomIntruder.enteredRoom = false;
+
+            playBahahahLaugh();
+
+            document.getElementById('intruder-alert-title').textContent = '"BAHAHAH!"';
+            document.getElementById('intruder-alert-sub').innerHTML = 'SPRING TILL HÖRNET AV RUMMET OCH GÖM DIG! (<span id="intruder-countdown">3.6</span>s)';
+            document.getElementById('btn-hide-center').classList.add('hidden');
+            document.getElementById('btn-corner-center').classList.remove('hidden');
+
+            document.getElementById('vignette').classList.add('danger-pulse');
+            document.getElementById('intruder-alert-box').classList.remove('hidden');
+            document.getElementById('interact-prompt').classList.add('hidden');
+        }
+
+        // --- JUMP SCARE & DÖD ---
+        function triggerJumpScare(monsterType) {
+            if (gameState !== 'PLAYING') return;
+            gameState = 'JUMPSCARE';
+            clearInterval(monsterSpawnerInterval);
+            stopAmbientAudio();
+
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('intruder-alert-box').classList.add('hidden');
+            document.getElementById('vignette').classList.remove('danger-pulse');
+
+            const jsScreen = document.getElementById('jumpscare-screen');
+            const jsCanvas = document.getElementById('jumpscare-canvas');
+            jsCanvas.width = 512;
+            jsCanvas.height = 512;
+            const ctx = jsCanvas.getContext('2d');
+
+            const faceTex = createMonsterFaceTexture(monsterType || 'hollow');
+            ctx.drawImage(faceTex.image, 0, 0, 512, 512);
+
+            jsScreen.classList.remove('hidden');
+            playJumpScareScream();
+
+            let flashCount = 0;
+            const flashInt = setInterval(() => {
+                flashCount++;
+                ctx.fillStyle = flashCount % 2 === 0 ? 'rgba(255,0,0,0.35)' : 'rgba(0,0,0,0.2)';
+                ctx.fillRect(0, 0, 512, 512);
+                ctx.drawImage(faceTex.image, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, 512, 512);
+                if (flashCount > 14) clearInterval(flashInt);
+            }, 85);
+
+            setTimeout(() => {
+                jsScreen.classList.add('hidden');
+                gameState = 'GAMEOVER';
+                document.getElementById('end-title').textContent = 'DU BLEV TAGEN';
+                document.getElementById('end-title').className = 'horror-font text-5xl text-red-500 mb-3';
+                document.getElementById('end-desc').textContent = `Du hann öppna ${doorsOpenedCount} av 20 dörrar innan mörkret slukade dig...`;
+                document.getElementById('end-screen').classList.remove('hidden');
+            }, 1500);
+        }
+
+        function triggerWin() {
+            gameState = 'WIN';
+            clearInterval(monsterSpawnerInterval);
+            stopAmbientAudio();
+
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('intruder-alert-box').classList.add('hidden');
+            document.getElementById('vignette').classList.remove('danger-pulse');
+            document.getElementById('end-title').textContent = 'DU ÖVERLEVDE!';
+            document.getElementById('end-title').className = 'horror-font text-5xl text-pink-400 mb-3';
+            document.getElementById('end-desc').textContent = 'Morgonen gryr och varelserna drog sig tillbaka in i skuggorna. Du klarade alla 20 dörrar!';
+            document.getElementById('end-screen').classList.remove('hidden');
+        }
+
+        function startGame() {
+            initAudio();
+            doorsOpenedCount = 0;
+            horrorFactor = 0.45;
+            document.getElementById('score-count').textContent = '0';
+            document.getElementById('current-spot').textContent = 'Sängen';
+
+            Object.keys(doors).forEach((k) => {
+                doors[k].isOpen = false;
+                doors[k].monsterHere = false;
+                doors[k].monsterTimer = 0;
+                doors[k].passiveStare = false;
+                doors[k].pivot.rotation.y = k === 'left' ? -Math.PI / 2 : (k === 'right' ? Math.PI / 2 : 0);
+            });
+
+            monsters.hollow.visible = false;
+            monsters.shadow.visible = false;
+            monsters.jester.visible = false;
+            monsters.starer.visible = false;
+            if (monsters.laugher) monsters.laugher.visible = false;
+
+            currentSpot = 'bed';
+            camera.position.copy(POSITIONS.bed.pos);
+            targetPos.copy(POSITIONS.bed.pos);
+            targetLookAt.copy(POSITIONS.bed.lookAt);
+            currentLookAt.copy(POSITIONS.bed.lookAt);
+            yawOffset = 0;
+            pitchOffset = 0;
+            isMoving = false;
+            isHiding = false;
+            isHidingInCorner = false;
+            roomIntruder.active = false;
+            roomIntruder.enteredRoom = false;
+
+            updateAtmosphere();
+
+            document.getElementById('start-menu').classList.add('hidden');
+            document.getElementById('end-screen').classList.add('hidden');
+            document.getElementById('intruder-alert-box').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('interact-prompt').classList.add('hidden');
+
+            const statusEl = document.getElementById('status-message');
+            statusEl.textContent = "Det är kolsvart i rummet... Tryck på en dörr eller garderoben för att gå dit.";
+            statusEl.style.opacity = '1';
+
+            gameState = 'PLAYING';
+            startAmbientAudio();
+            startMonsterLogic();
+        }
+
+        function returnToMenu() {
+            gameState = 'MENU';
+            document.getElementById('end-screen').classList.add('hidden');
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('start-menu').classList.remove('hidden');
+        }
+
+        // --- INPUT & TOUCH / MUS ---
+        function setupControls() {
+            const canvas = document.getElementById('game-canvas');
+
+            window.addEventListener('keydown', (e) => {
+                if (gameState !== 'PLAYING') return;
+                const key = e.key.toLowerCase();
+                if (key === 'c') {
+                    hideUnderBed();
+                } else if (key === 'h') {
+                    hideInCorner();
+                } else if (key === 'e' || key === ' ') {
+                    interactWithDoor();
+                } else if (key === 'a' || key === 'arrowleft') {
+                    moveToTarget('left');
+                } else if (key === 'd' || key === 'arrowright') {
+                    moveToTarget('right');
+                } else if (key === 'w' || key === 'arrowup') {
+                    moveToTarget('wardrobe');
+                } else if (key === 's' || key === 'arrowdown') {
+                    moveToTarget('bed');
+                }
+            });
+
+            let downX = 0, downY = 0;
+
+            canvas.addEventListener('pointerdown', (e) => {
+                isDragging = true;
+                prevMouseX = e.clientX;
+                prevMouseY = e.clientY;
+                downX = e.clientX;
+                downY = e.clientY;
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!isDragging || gameState !== 'PLAYING') return;
+                const dx = e.clientX - prevMouseX;
+                const dy = e.clientY - prevMouseY;
+                prevMouseX = e.clientX;
+                prevMouseY = e.clientY;
+
+                yawOffset = Math.max(-1.1, Math.min(1.1, yawOffset - dx * 0.0035));
+                pitchOffset = Math.max(-0.55, Math.min(0.65, pitchOffset - dy * 0.003));
+            });
+
+            window.addEventListener('pointerup', (e) => {
+                if (!isDragging) return;
+                isDragging = false;
+
+                const distMoved = Math.hypot(e.clientX - downX, e.clientY - downY);
+                if (distMoved < 8 && gameState === 'PLAYING') {
+                    handleSceneClick(e.clientX, e.clientY);
+                }
+            });
+        }
+
+        function handleSceneClick(clientX, clientY) {
+            pointer.x = (clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(pointer, camera);
+            const intersects = raycaster.intersectObjects(clickableObjects);
+
+            if (intersects.length > 0) {
+                const clickedDoor = intersects[0].object.userData.doorKey;
+                if (clickedDoor) {
+                    if (currentSpot === clickedDoor && !isMoving && !isHiding && !isHidingInCorner) {
+                        interactWithDoor();
+                    } else {
+                        moveToTarget(clickedDoor);
+                    }
+                }
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- HUVUDLOOP ---
+        let lastTime = performance.now();
+
+        function animate(now = performance.now()) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+
+            if (gameState === 'PLAYING') {
+                // 1. Första-person förflyttning & springande huvudgung
+                const distToTarget = camera.position.distanceTo(targetPos);
+                const baseHeight = isHiding ? 0.25 : (isHidingInCorner ? 1.15 : 1.65);
+                if (distToTarget > 0.04) {
+                    isMoving = true;
+                    camera.position.lerp(targetPos, Math.min(1, dt * (isHiding || isHidingInCorner ? 10.5 : 6.5)));
+                    headBobTimer += dt * 16;
+                    if (!isHiding && !isHidingInCorner) {
+                        camera.position.y = baseHeight + Math.sin(headBobTimer) * 0.06;
+                    }
+                } else {
+                    if (isMoving) {
+                        isMoving = false;
+                        camera.position.copy(targetPos);
+                        updateInteractPrompt();
+                    }
+                    headBobTimer += dt * 2.2;
+                    camera.position.y = baseHeight + Math.sin(headBobTimer) * (isHiding || isHidingInCorner ? 0.004 : 0.012);
+                }
+
+                // 2. Mjuk kamerarotation + titta runt
+                currentLookAt.lerp(targetLookAt, Math.min(1, dt * 7));
+                const lookDir = currentLookAt.clone().sub(camera.position).normalize();
+                const spherical = new THREE.Spherical().setFromVector3(lookDir);
+                spherical.theta += yawOffset;
+                spherical.phi = Math.max(0.3, Math.min(Math.PI - 0.3, spherical.phi - pitchOffset));
+
+                const finalTarget = camera.position.clone().add(new THREE.Vector3().setFromSpherical(spherical));
+                camera.lookAt(finalTarget);
+
+                // Ficklampan följer blicken
+                flashlight.position.copy(camera.position);
+                flashlightTarget.position.copy(finalTarget);
+
+                // 3. Animera dörrarnas öppning & stängning
+                const leftTargetAngle = doors.left.isOpen ? -Math.PI / 2 + 1.15 : -Math.PI / 2;
+                doors.left.pivot.rotation.y += (leftTargetAngle - doors.left.pivot.rotation.y) * Math.min(1, dt * 8);
+
+                const rightTargetAngle = doors.right.isOpen ? Math.PI / 2 - 1.15 : Math.PI / 2;
+                doors.right.pivot.rotation.y += (rightTargetAngle - doors.right.pivot.rotation.y) * Math.min(1, dt * 8);
+
+                const wardrobeTargetAngle = doors.wardrobe.isOpen ? 1.1 : 0;
+                doors.wardrobe.pivot.rotation.y += (wardrobeTargetAngle - doors.wardrobe.pivot.rotation.y) * Math.min(1, dt * 8);
+
+                // 4. Uppdatera monstren bakom dörrarna
+                let anyDanger = roomIntruder.active;
+                ['left', 'wardrobe', 'right'].forEach((key) => {
+                    const d = doors[key];
+                    const m = monsters[d.monsterType];
+                    if (d.monsterHere) {
+                        anyDanger = true;
+                        d.monsterTimer -= dt;
+
+                        if (!roomIntruder.active) {
+                            m.visible = true;
+                            if (key === 'left') {
+                                m.position.set(-4.95, 0, 0.2);
+                                m.rotation.y = Math.PI / 2;
+                            } else if (key === 'right') {
+                                m.position.set(4.95, 0, 0.2);
+                                m.rotation.y = -Math.PI / 2;
+                            } else if (key === 'wardrobe') {
+                                m.position.set(0, 0, -4.95);
+                                m.rotation.y = 0;
+                            }
+                        }
+
+                        if (d.monsterTimer <= 0) {
+                            d.monsterHere = false;
+                            if (!roomIntruder.active) m.visible = false;
+                            const statusEl = document.getElementById('status-message');
+                            statusEl.textContent = "Fotstegen försvann bort i mörkret...";
+                            statusEl.style.opacity = '1';
+                            setTimeout(() => { statusEl.style.opacity = '0'; }, 1800);
+                        }
+                    }
+                });
+
+                // 4b. Hantera "JAG ÄR HÄR" och "BAHAHAH"-intrånget i sovrummet
+                if (roomIntruder.active) {
+                    if (roomIntruder.eventType === 'imHere') {
+                        const intruderMesh = monsters[roomIntruder.monsterType];
+                        if (!roomIntruder.enteredRoom) {
+                            roomIntruder.timer -= dt;
+                            const cdEl = document.getElementById('intruder-countdown');
+                            if (cdEl) cdEl.textContent = Math.max(0, roomIntruder.timer).toFixed(1);
+
+                            if (roomIntruder.timer <= 0) {
+                                document.getElementById('intruder-alert-box').classList.add('hidden');
+                                document.getElementById('vignette').classList.remove('danger-pulse');
+
+                                if (!isHiding) {
+                                    roomIntruder.active = false;
+                                    triggerJumpScare(roomIntruder.monsterType);
+                                } else {
+                                    roomIntruder.enteredRoom = true;
+                                    roomIntruder.walkProgress = 0;
+                                    intruderMesh.visible = true;
+                                    intruderMesh.position.set(-2.5, 0, 1.45);
+                                    intruderMesh.rotation.y = Math.PI / 2;
+                                    playMonsterApproachSound('wardrobe');
+                                }
+                            }
+                        } else {
+                            // Gå förbi sängen så spelaren ser de smala svarta benen & fötterna från golvhöjd
+                            roomIntruder.walkProgress += dt * 0.28;
+                            intruderMesh.position.x = -2.5 + roomIntruder.walkProgress * 5.0;
+                            intruderMesh.position.z = 1.45;
+
+                            const stepCycle = Math.sin(roomIntruder.walkProgress * 28);
+                            if (intruderMesh.userData.leftLeg) {
+                                intruderMesh.userData.leftLeg.rotation.x = stepCycle * 0.45;
+                                intruderMesh.userData.rightLeg.rotation.x = -stepCycle * 0.45;
+                            }
+
+                            if (roomIntruder.walkProgress >= 1.0) {
+                                intruderMesh.visible = false;
+                                if (intruderMesh.userData.leftLeg) {
+                                    intruderMesh.userData.leftLeg.rotation.x = 0;
+                                    intruderMesh.userData.rightLeg.rotation.x = 0;
+                                }
+                                roomIntruder.active = false;
+                                roomIntruder.enteredRoom = false;
+
+                                const statusEl = document.getElementById('status-message');
+                                statusEl.textContent = "Fotstegen försvann ut ur rummet... du kan komma fram nu.";
+                                statusEl.style.opacity = '1';
+                                setTimeout(() => { statusEl.style.opacity = '0'; }, 2400);
+                            }
+                        }
+                    } else if (roomIntruder.eventType === 'bahahah') {
+                        if (!roomIntruder.enteredRoom) {
+                            roomIntruder.timer -= dt;
+                            const cdEl = document.getElementById('intruder-countdown');
+                            if (cdEl) cdEl.textContent = Math.max(0, roomIntruder.timer).toFixed(1);
+
+                            if (roomIntruder.timer <= 0) {
+                                document.getElementById('intruder-alert-box').classList.add('hidden');
+                                document.getElementById('vignette').classList.remove('danger-pulse');
+
+                                if (!isHidingInCorner) {
+                                    roomIntruder.active = false;
+                                    triggerJumpScare('laugher');
+                                } else {
+                                    roomIntruder.enteredRoom = true;
+                                    roomIntruder.walkProgress = 0;
+                                    monsters.laugher.visible = true;
+                                    playWhisperSound();
+                                }
+                            }
+                        } else {
+                            roomIntruder.walkProgress += dt * 0.26;
+                            const forward = new THREE.Vector3();
+                            camera.getWorldDirection(forward);
+                            forward.y = 0;
+                            if (forward.lengthSq() > 0.001) forward.normalize();
+
+                            // Monstret står på golvet (y = 0) rakt framför dig i hörnet och gungar kusligt
+                            const distInFront = 1.45 - Math.sin(roomIntruder.walkProgress * Math.PI) * 0.25;
+                            monsters.laugher.position.set(
+                                camera.position.x + forward.x * distInFront,
+                                0,
+                                camera.position.z + forward.z * distInFront
+                            );
+                            monsters.laugher.lookAt(camera.position.x, 0, camera.position.z);
+                            monsters.laugher.rotation.z = Math.sin(roomIntruder.walkProgress * 16) * 0.03;
+
+                            if (roomIntruder.walkProgress >= 1.0) {
+                                monsters.laugher.visible = false;
+                                roomIntruder.active = false;
+                                roomIntruder.enteredRoom = false;
+
+                                const statusEl = document.getElementById('status-message');
+                                statusEl.textContent = "Varelsen försvann in i mörkret... du är säker nu.";
+                                statusEl.style.opacity = '1';
+                                setTimeout(() => { statusEl.style.opacity = '0'; }, 2400);
+                            }
+                        }
+                    }
+                }
+
+                // Röd puls i skärmkanterna när fara är nära
+                const vignette = document.getElementById('vignette');
+                if (anyDanger) {
+                    vignette.classList.add('danger-pulse');
+                } else {
+                    vignette.classList.remove('danger-pulse');
+                }
+            } else if (gameState === 'MENU') {
+                const t = now * 0.00035;
+                camera.position.set(Math.sin(t) * 1.2, 1.75, 2.8 + Math.cos(t) * 0.5);
+                camera.lookAt(0, 1.4, -3.5);
+                flashlight.position.copy(camera.position);
+                flashlightTarget.position.set(0, 1.4, -3.5);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            init3D();
+            animate();
+        };
+    </script>
+</body>
+</html>

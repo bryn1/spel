@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<!--
+  Så här lägger du till ett spel i den här listan (MC 13281):
+
+  * Spelet bor i DENNA repo: kopiera ett helt <a class="card">-block nedan,
+    byt ikon, titel, beskrivning och länk — och lägg spelets fil i
+    hosting.yaml:s mirror.include, annars publiceras det inte alls.
+
+  * Spelet är redans hostat någon annanstans på sibbamala.com (eget repo):
+    kopiera ett kortblock och sätt href till https://sibbamala.com/<namn>/.
+
+  * LÄNKA BARA SPEL SOM VERKLIGEN ÄR HOSTADE och spelbara just nu.
+    Inga "coming soon"-kort och inga påhittade spel: ett spel som ännu inte
+    är hostat får en rad i README.md (listan "Kandidater — ännu inte hostade")
+    i stället, aldrig ett kort här.
+-->
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sibbamala spel</title>
+<meta name="description" content="Spelhubben för Sibbamala-barnen: fem egna spel, spelbara direkt i webbläsaren.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #140f26;
+    --card: #221a3f;
+    --line: #3a2d63;
+    --text: #f4f1ff;
+    --muted: #cfc6ea;
+    --gold: #ffe95e;
+    --aqua: #7df9ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1000px 500px at 50% -100px, #2a1e52 0%, var(--bg) 70%) fixed var(--bg);
+    color: var(--text);
+    font-family: 'Fredoka', system-ui, sans-serif;
+    line-height: 1.45;
+  }
+  header { text-align: center; padding: 44px 18px 8px; }
+  h1 {
+    margin: 0;
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(1.25rem, 5.5vw, 2.3rem);
+    letter-spacing: 2px;
+    color: var(--gold);
+    text-shadow: 3px 3px 0 #a1227d, 0 0 26px rgba(255, 233, 94, .35);
+  }
+  .tagline { margin: 18px auto 0; max-width: 34rem; color: var(--muted); font-size: 1.05rem; }
+  main { max-width: 1020px; margin: 0 auto; padding: 26px 18px 10px; }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    gap: 20px;
+    margin: 0;
+    padding: 0;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 220px;
+    padding: 24px;
+    background: var(--card);
+    border: 3px solid var(--line);
+    border-radius: 22px;
+    color: inherit;
+    text-decoration: none;
+    transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+  }
+  .card:hover, .card:focus-visible {
+    transform: translateY(-5px);
+    border-color: var(--gold);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .45), 0 0 18px rgba(255, 233, 94, .25);
+  }
+  .card:focus-visible { outline: 3px solid var(--aqua); outline-offset: 3px; }
+  .icon {
+    align-self: flex-start;
+    font-size: 2.6rem;
+    line-height: 1;
+    padding: 10px 14px;
+    background: #120d24;
+    border-radius: 16px;
+  }
+  .card h2 { margin: 0; font-size: 1.4rem; font-weight: 700; }
+  .card p { margin: 0; flex: 1; color: var(--muted); font-size: 1rem; }
+  .go { color: var(--aqua); font-weight: 700; }
+  footer { text-align: center; color: var(--muted); font-size: .9rem; padding: 30px 18px 40px; }
+  @media (prefers-reduced-motion: reduce) {
+    .card { transition: none; }
+    .card:hover, .card:focus-visible { transform: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sibbamala spel</h1>
+  <p class="tagline">Familjens egna spel — byggda av barnen och floten, spelbara direkt i webbläsaren. Välj ett spel och kör!</p>
+</header>
+<main>
+  <section class="cards" aria-label="Spellista">
+    <a class="card" href="https://sibbamala.com/noa/">
+      <span class="icon" aria-hidden="true">🗡️</span>
+      <h2>Boo Knight</h2>
+      <p>Läskigt gullig 8-bitsspel: en riddare i tealrustning springer, hoppar och svingar sig genom seriemonster. Byggd för en sexåring.</p>
+      <span class="go">Spela →</span>
+    </a>
+    <a class="card" href="https://sibbamala.com/skolflykt/">
+      <span class="icon" aria-hidden="true">🏃</span>
+      <h2>Skolflykt Obby 3D</h2>
+      <p>3D-obby i webbläsaren: fly skolan, hoppa genom hindren och nå friheten.</p>
+      <span class="go">Spela →</span>
+    </a>
+    <a class="card" href="https://sibbamala.com/escape/">
+      <span class="icon" aria-hidden="true">🌍</span>
+      <h2>World Escape Room 3D</h2>
+      <p>Fly rumsflykten i 3D och lös mattetalen med Chloé, Hevin och Leyla — genom 8 länder.</p>
+      <span class="go">Spela →</span>
+    </a>
+    <a class="card" href="https://sibbamala.com/clonecraft/">
+      <span class="icon" aria-hidden="true">⛏️</span>
+      <h2>Clonecraft</h2>
+      <p>En Minecraft-klon i en enda HTML-fil: bygg, gräv och överlev.</p>
+      <span class="go">Spela →</span>
+    </a>
+    <a class="card" href="rosa-rummet.html">
+      <span class="icon" aria-hidden="true">👾</span>
+      <h2>Mardrömmen i det Rosa Rummet</h2>
+      <p>3D-skräck i det rosa rummet: utforska, hitta nycklarna och kom ut ... om du vågar.</p>
+      <span class="go">Spela →</span>
+    </a>
+  </section>
+</main>
+<footer>sibbamala.com/spel — spelhubben för Sibbamala-barnen 🎮</footer>
+</body>
+</html>
